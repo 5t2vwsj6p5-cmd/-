@@ -48,6 +48,14 @@ body.rec #hint{background:rgba(255,45,45,.85)}
 #start p{font-size:16px;line-height:1.6;color:#ccc;max-width:22em}
 #startBtn{font-size:18px;font-weight:700;padding:16px 36px;border-radius:999px;border:0;background:#ff2d2d;color:#fff}
 #err{color:#ff8080}
+
+/* 撮影後の保存パネル */
+#saveBox{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.5);padding:16px 16px calc(env(safe-area-inset-bottom) + 16px)}
+#saveBox.show{display:flex}
+#savePanel{width:100%;max-width:420px;background:#1c1c1e;border-radius:20px;padding:20px;display:grid;gap:12px;text-align:center}
+#savePanel p{font-size:16px;color:#ddd}
+#savePanel button{font-size:18px;font-weight:700;min-height:54px;border-radius:14px;border:0;color:#fff;background:#3a3a3c}
+#savePhoto{background:#ff2d2d!important}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -59,6 +67,15 @@ body.rec #hint{background:rgba(255,45,45,.85)}
 <button id="flip" aria-label="カメラ切り替え">⟲</button>
 <button id="qual" aria-label="画質切り替え">画質：標準</button>
 <div id="toast"></div>
+
+<div id="saveBox">
+  <div id="savePanel">
+    <p id="saveMsg">撮れました。写真に保存しますか？</p>
+    <button id="savePhoto">写真に保存</button>
+    <button id="saveFile">ファイルに保存</button>
+    <button id="saveClose">保存しないで閉じる</button>
+  </div>
+</div>
 
 <div id="start">
   <h1>タップカメラ</h1>
@@ -167,15 +184,61 @@ function save() {
   const blob = new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' });
   const d = new Date();
   const name = `video_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
-  const url = URL.createObjectURL(blob);
+  lastBlob = blob; lastName = name;
+  recBytes = 0;
+  let canShare = false;
+  try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch(e){}
+  if (canShare) {
+    $('saveMsg').textContent = '撮れました。写真に保存しますか？';
+    delete saveBox.dataset.sure;
+    saveBox.classList.add('show');
+  } else {
+    download(); // 共有できない端末はそのままダウンロード
+  }
+}
+
+let lastBlob = null, lastName = '';
+const saveBox = $('saveBox');
+
+function download() {
+  if (!lastBlob) return;
+  const url = URL.createObjectURL(lastBlob);
   const a = document.createElement('a');
-  a.href = url; a.download = name;
+  a.href = url; a.download = lastName;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
-  showToast('保存しました ✓');
-  recBytes = 0;
+  showToast('ファイルに保存しました ✓');
+  closeSave();
+}
+
+function closeSave() {
+  saveBox.classList.remove('show');
+  lastBlob = null;
   setTimeout(checkFree, 1500);
 }
+
+// 共有メニューを出す → 「ビデオを保存」で写真に入る
+$('savePhoto').addEventListener('click', async () => {
+  if (!lastBlob) return;
+  try {
+    await navigator.share({ files: [new File([lastBlob], lastName, { type: lastBlob.type })] });
+    showToast('保存しました ✓');
+    closeSave();
+  } catch(err) {
+    if (err && err.name === 'AbortError') {
+      $('saveMsg').textContent = 'キャンセルしました。もう一度選べます。';
+    } else {
+      $('saveMsg').textContent = '共有できませんでした。「ファイルに保存」を使ってください。';
+    }
+  }
+});
+$('saveFile').addEventListener('click', download);
+$('saveClose').addEventListener('click', () => {
+  saveBox.classList.remove('show');
+  $('saveMsg').textContent = '本当に保存しないで閉じますか？もう一度押すと消えます。';
+  if (saveBox.dataset.sure) { delete saveBox.dataset.sure; closeSave(); showToast('保存しませんでした'); }
+  else { saveBox.dataset.sure = '1'; saveBox.classList.add('show'); }
+});
 
 qual.addEventListener('click', e => {
   e.stopPropagation();
