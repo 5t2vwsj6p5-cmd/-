@@ -61,9 +61,14 @@ body.rec #dimBtn{display:block}
 #tPanel{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 86px);max-width:420px;margin:0 auto;background:rgba(28,28,30,.96);border-radius:18px;padding:16px;display:none;gap:12px;z-index:8}
 #tPanel.show{display:grid}
 #tPanel h3{font-size:15px;color:#bbb;font-weight:600}
-.custom{display:none;align-items:center;gap:6px;flex-wrap:wrap;font-size:16px}
-.custom.show{display:flex}
-.custom input{width:72px;height:44px;border-radius:10px;border:1px solid #666;background:#000;color:#fff;font-size:18px;text-align:center}
+/* ドラム（時・分・秒を上下にスライド） */
+.drum{position:relative;display:flex;justify-content:center;gap:6px;height:132px;background:#000;border-radius:14px;overflow:hidden}
+.drum::before{content:"";position:absolute;left:8px;right:8px;top:46px;height:40px;border-radius:10px;background:rgba(255,255,255,.14);pointer-events:none}
+.col{display:flex;align-items:center;gap:2px}
+.list{height:132px;width:52px;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;padding:46px 0;text-align:center;font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;-webkit-mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(transparent,#000 30%,#000 70%,transparent);touch-action:pan-y}
+.list::-webkit-scrollbar{display:none}
+.list div{height:40px;line-height:40px;scroll-snap-align:center}
+.col span{font-size:14px;color:#bbb;width:2.6em}
 #tPanel{max-height:calc(100% - 120px);overflow:auto}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid #555;background:#2c2c2e;color:#fff;font-size:15px}
@@ -73,6 +78,7 @@ body.rec #dimBtn{display:block}
 /* カウントダウン */
 #count{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.35);z-index:9}
 #count.show{display:flex}
+#countNum.long{font-size:72px}
 #countNum{font-size:140px;font-weight:800;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6)}
 #count p{font-size:16px;background:rgba(0,0,0,.6);padding:8px 16px;border-radius:999px}
 
@@ -133,10 +139,10 @@ body.rec #dimBtn{display:block}
 <div id="tPanel">
   <h3>録画が始まるまで</h3>
   <div class="chips" id="delayChips"></div>
-  <div class="custom" id="delayCustom"><input id="dSec" type="number" inputmode="numeric" min="1" max="3600" aria-label="開始までの秒数">秒後に開始</div>
+  <div class="drum" id="dDrum"></div>
   <h3>自動で止める</h3>
   <div class="chips" id="limitChips"></div>
-  <div class="custom" id="limitCustom"><input id="lMin" type="number" inputmode="numeric" min="0" max="999" aria-label="分">分<input id="lSec" type="number" inputmode="numeric" min="0" max="59" aria-label="秒">秒で止める</div>
+  <div class="drum" id="lDrum"></div>
   <button id="tDone">閉じる</button>
 </div>
 
@@ -184,9 +190,9 @@ const store = (k, val) => { try { localStorage.setItem(k, val); } catch(e){} };
 let q = load('rectouch-q', QUALS.length, 1);
 // 秒数で保存（自由に入力した時間も残る）
 const loadSec = (k, max) => { try { const r = localStorage.getItem(k); if (r !== null && +r >= 0 && +r <= max) return Math.floor(+r); } catch(e){} return 0; };
-let delay = loadSec('rectouch-delay-sec', 3600);
-let limit = loadSec('rectouch-limit-sec', 999 * 60 + 59);
-let dFree = !DELAYS.includes(delay), lFree = !LIMITS.includes(limit);
+const TMAX = 23 * 3600 + 59 * 60 + 59; // 23時間59分59秒まで
+let delay = loadSec('rectouch-delay-sec', TMAX);
+let limit = loadSec('rectouch-limit-sec', TMAX);
 
 // ---- 状態 ----
 let stream = null, rec = null, chunks = [], facing = 'environment', t0 = 0, timer = null, busy = false;
@@ -199,7 +205,7 @@ const ext = mime.includes('mp4') ? 'mp4' : 'webm';
 
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch(e){} };
 const pad = n => String(n).padStart(2,'0');
-const mmss = s => `${pad(Math.floor(s/60))}:${pad(s%60)}`;
+const mmss = s => { const h = Math.floor(s/3600), m = Math.floor(s%3600/60), r = s%60; return h ? `${h}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`; };
 const isRec = () => !!rec && rec.state === 'recording';
 const showToast = msg => { toast.textContent = msg; toast.classList.add('show'); clearTimeout(showToast.t); showToast.t = setTimeout(()=>toast.classList.remove('show'), 1800); };
 
@@ -228,7 +234,7 @@ function showLeft() {
 
 // ---- タイマー表示 ----
 // 秒を「1分30秒」のように
-const len = s => { const m = Math.floor(s/60), r = s % 60; return m && r ? `${m}分${r}秒` : m ? `${m}分` : `${r}秒`; };
+const len = s => { const h = Math.floor(s/3600), m = Math.floor(s%3600/60), r = s%60; return [h && `${h}時間`, m && `${m}分`, r && `${r}秒`].filter(Boolean).join('') || '0秒'; };
 function showTimerInfo() {
   const parts = [];
   if (delay) parts.push(`${len(delay)}後に開始`);
@@ -238,12 +244,14 @@ function showTimerInfo() {
   tinfo.classList.toggle('on', parts.length > 0 && !isRec());
 }
 function drawChips() {
-  $('delayChips').innerHTML = DELAYS.map(d => `<button data-s="${d}" class="${!dFree && d===delay?'on':''}">${d ? len(d)+'後' : 'すぐ'}</button>`).join('')
-    + `<button data-s="free" class="${dFree?'on':''}">自由に${dFree && delay ? '（'+len(delay)+'後）' : ''}</button>`;
-  $('limitChips').innerHTML = LIMITS.map(l => `<button data-s="${l}" class="${!lFree && l===limit?'on':''}">${l ? len(l) : 'なし'}</button>`).join('')
-    + `<button data-s="free" class="${lFree?'on':''}">自由に${lFree && limit ? '（'+len(limit)+'）' : ''}</button>`;
-  $('delayCustom').classList.toggle('show', dFree);
-  $('limitCustom').classList.toggle('show', lFree);
+  $('delayChips').innerHTML = DELAYS.map(d => `<button data-s="${d}">${d ? len(d)+'後' : 'すぐ'}</button>`).join('');
+  $('limitChips').innerHTML = LIMITS.map(l => `<button data-s="${l}">${l ? len(l) : 'なし'}</button>`).join('');
+  markChips();
+}
+// 今の時間と同じボタンだけ赤くする（ボタンは作り直さない）
+function markChips() {
+  for (const b of $('delayChips').children) b.classList.toggle('on', +b.dataset.s === delay);
+  for (const b of $('limitChips').children) b.classList.toggle('on', +b.dataset.s === limit);
   showTimerInfo();
 }
 
@@ -386,15 +394,16 @@ function stopRec() {
 // 「○秒後に開始」のカウントダウン
 function countdown(sec) {
   let n = sec;
-  $('countNum').textContent = n;
+  showCount(n);
   count.classList.add('show');
   buzz(30);
   cdTimer = setInterval(() => {
     n--;
     if (n <= 0) { cancelCountdown(); startRec(); return; }
-    $('countNum').textContent = n; buzz(30);
+    showCount(n); buzz(30);
   }, 1000);
 }
+function showCount(n) { $('countNum').textContent = n >= 60 ? mmss(n) : n; $('countNum').classList.toggle('long', n >= 60); }
 function cancelCountdown() { clearInterval(cdTimer); cdTimer = null; count.classList.remove('show'); }
 count.addEventListener('click', () => { cancelCountdown(); showToast('キャンセルしました'); });
 
@@ -477,30 +486,52 @@ qual.addEventListener('click', () => {
   q = (q + 1) % QUALS.length; store('rectouch-q', q); showLeft();
 });
 
-timerBtn.addEventListener('click', () => { if (!isRec()) $('tPanel').classList.toggle('show'); });
+timerBtn.addEventListener('click', () => {
+  if (isRec()) return;
+  $('tPanel').classList.toggle('show');
+  if ($('tPanel').classList.contains('show')) syncDrums();
+});
 $('tDone').addEventListener('click', () => $('tPanel').classList.remove('show'));
-function setDelay(sec) { delay = sec; store('rectouch-delay-sec', delay); }
-function setLimit(sec) { limit = sec; store('rectouch-limit-sec', limit); }
+function setDelay(sec) { delay = Math.min(TMAX, sec); store('rectouch-delay-sec', delay); }
+function setLimit(sec) { limit = Math.min(TMAX, sec); store('rectouch-limit-sec', limit); }
+
+// ---- ドラム ----
+const ROW = 40;
+const UNITS = [['時間', 23], ['分', 59], ['秒', 59]];
+function buildDrum(el) {
+  el.innerHTML = UNITS.map(([u, max]) =>
+    `<div class="col"><div class="list" aria-label="${u}">${Array.from({ length: max + 1 }, (_, i) => `<div>${i}</div>`).join('')}</div><span>${u}</span></div>`
+  ).join('');
+}
+const parts = sec => [Math.floor(sec/3600), Math.floor(sec%3600/60), sec%60];
+function setDrum(el, sec) {
+  el.querySelectorAll('.list').forEach((l, i) => { l.scrollTop = parts(sec)[i] * ROW; });
+}
+function readDrum(el) {
+  const [h, m, sec] = [...el.querySelectorAll('.list')].map(l => Math.round(l.scrollTop / ROW));
+  return h * 3600 + m * 60 + sec;
+}
+function syncDrums() { setDrum($('dDrum'), delay); setDrum($('lDrum'), limit); }
+function watchDrum(el, set) {
+  let t = null;
+  el.addEventListener('scroll', () => {
+    clearTimeout(t);
+    t = setTimeout(() => { set(readDrum(el)); markChips(); }, 120); // 止まったら反映
+  }, true);
+}
+buildDrum($('dDrum')); buildDrum($('lDrum'));
+watchDrum($('dDrum'), setDelay);
+watchDrum($('lDrum'), setLimit);
+
+// よく使う時間のボタン → ドラムも動かす
 $('delayChips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.s === 'free') { dFree = true; $('dSec').value = delay || ''; drawChips(); $('dSec').focus(); return; }
-  dFree = false; setDelay(+b.dataset.s); drawChips();
+  setDelay(+b.dataset.s); setDrum($('dDrum'), delay); markChips();
 });
 $('limitChips').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.s === 'free') { lFree = true; $('lMin').value = limit ? Math.floor(limit/60) : ''; $('lSec').value = limit ? limit % 60 : ''; drawChips(); $('lMin').focus(); return; }
-  lFree = false; setLimit(+b.dataset.s); drawChips();
+  setLimit(+b.dataset.s); setDrum($('lDrum'), limit); markChips();
 });
-// 入力した時間をすぐ反映
-const num = (el, max) => Math.min(max, Math.max(0, Math.floor(+el.value || 0)));
-// ボタンを作り直すと押したボタンが消えるので、文字だけ書き換える
-const freeLabel = (id, sec, suffix) => { const fb = $(id).querySelector('[data-s="free"]'); if (fb) fb.textContent = `自由に${sec ? '（' + len(sec) + suffix + '）' : ''}`; };
-$('dSec').addEventListener('input', () => { setDelay(num($('dSec'), 3600)); freeLabel('delayChips', delay, '後'); showTimerInfo(); });
-for (const id of ['lMin', 'lSec']) {
-  $(id).addEventListener('input', () => { setLimit(num($('lMin'), 999) * 60 + num($('lSec'), 59)); freeLabel('limitChips', limit, ''); showTimerInfo(); });
-}
-if (dFree) $('dSec').value = delay || '';
-if (lFree) { $('lMin').value = Math.floor(limit/60); $('lSec').value = limit % 60; }
 
 // 画面を暗く（録画は続く）
 $('dimBtn').addEventListener('click', () => { if (isRec()) dim.classList.add('show'); });
