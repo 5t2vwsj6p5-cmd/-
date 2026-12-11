@@ -30,6 +30,13 @@ body.rec #dot{background:#fff;animation:pulse 1s infinite}
 body.rec #hint{background:rgba(255,45,45,.85)}
 #flip{position:fixed;right:20px;bottom:calc(env(safe-area-inset-bottom) + 18px);width:56px;height:56px;border-radius:50%;border:2px solid rgba(255,255,255,.8);background:rgba(0,0,0,.5);color:#fff;font-size:24px;display:grid;place-items:center}
 #flip:disabled{opacity:.3}
+#qual{position:fixed;left:20px;bottom:calc(env(safe-area-inset-bottom) + 18px);height:56px;padding:0 16px;border-radius:999px;border:2px solid rgba(255,255,255,.8);background:rgba(0,0,0,.5);color:#fff;font-size:15px;font-weight:700}
+#qual:disabled{opacity:.3}
+
+/* 撮れる時間 */
+#top{flex-direction:column;align-items:center;gap:8px}
+#left{padding:6px 14px;border-radius:999px;background:rgba(0,0,0,.55);font-size:15px}
+#left.low{background:#ffb020;color:#000;font-weight:700}
 
 /* 保存のお知らせ */
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center}
@@ -47,9 +54,10 @@ body.rec #hint{background:rgba(255,45,45,.85)}
 <body>
 <div id="stage"><video id="v" playsinline muted autoplay></video></div>
 <div id="frame"></div>
-<div id="top"><div id="badge"><span id="dot"></span><span id="label">待機中</span></div></div>
+<div id="top"><div id="badge"><span id="dot"></span><span id="label">待機中</span></div><div id="left">撮れる時間を計算中…</div></div>
 <div id="bottom"><div id="hint">画面をタップで録画開始</div></div>
 <button id="flip" aria-label="カメラ切り替え">⟲</button>
+<button id="qual" aria-label="画質切り替え">画質：標準</button>
 <div id="toast"></div>
 
 <div id="start">
@@ -64,6 +72,42 @@ body.rec #hint{background:rgba(255,45,45,.85)}
 const $ = id => document.getElementById(id);
 const v = $('v'), label = $('label'), hint = $('hint'), flip = $('flip'), toast = $('toast');
 let stream = null, rec = null, chunks = [], facing = 'environment', t0 = 0, timer = null, busy = false;
+
+// 画質（ビットレート）。1秒あたりのおおよそのサイズ
+const QUALS = [
+  { name: '節約',   bps: 2500000 },  // 約0.3MB/秒
+  { name: '標準',   bps: 5000000 },  // 約0.6MB/秒
+  { name: '高画質', bps: 10000000 }  // 約1.2MB/秒
+];
+let q = 1;
+try { const s = +localStorage.getItem('tapcam-q'); if (s >= 0 && s < QUALS.length) q = s; } catch(e){}
+let freeBytes = null, recBytes = 0;
+const leftEl = $('left'), qual = $('qual');
+
+// ブラウザが使える空き容量を調べる
+async function checkFree() {
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      if (e.quota) freeBytes = Math.max(0, e.quota - (e.usage || 0));
+    }
+  } catch(e){}
+  showLeft();
+}
+
+function fmtMin(sec) {
+  if (sec >= 3600) { const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60); return `${h}時間${m}分`; }
+  if (sec >= 60) return `${Math.floor(sec/60)}分`;
+  return `${Math.max(0, Math.floor(sec))}秒`;
+}
+
+function showLeft() {
+  qual.textContent = `画質：${QUALS[q].name}`;
+  if (freeBytes == null) { leftEl.textContent = '撮れる時間：この端末では分かりません'; leftEl.classList.remove('low'); return; }
+  const sec = (freeBytes - recBytes) / (QUALS[q].bps / 8);
+  leftEl.textContent = `あと約 ${fmtMin(sec)} 撮れます`;
+  leftEl.classList.toggle('low', sec < 60);
+}
 
 // 端末が対応している動画形式を選ぶ（iPhoneはmp4、Android/PCはwebm）
 const mime = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
@@ -86,19 +130,24 @@ async function openCamera() {
 }
 
 function startRec() {
-  chunks = [];
-  rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  chunks = []; recBytes = 0;
+  const opt = { videoBitsPerSecond: QUALS[q].bps };
+  if (mime) opt.mimeType = mime;
+  rec = new MediaRecorder(stream, opt);
+  rec.ondataavailable = e => { if (e.data && e.data.size) { chunks.push(e.data); recBytes += e.data.size; } };
   rec.onstop = save;
   rec.start(1000);
   t0 = Date.now();
   document.body.classList.add('rec');
   label.textContent = 'REC 00:00';
   hint.textContent = 'タップで停止';
-  flip.disabled = true;
+  flip.disabled = true; qual.disabled = true;
   timer = setInterval(() => {
     const s = Math.floor((Date.now() - t0) / 1000);
     label.textContent = `REC ${pad(Math.floor(s/60))}:${pad(s%60)}`;
+    showLeft();
+    // 容量がなくなりそうなら自動で止めて保存
+    if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(); showToast('容量がいっぱいなので保存しました'); }
   }, 250);
   buzz(80);
 }
@@ -109,7 +158,7 @@ function stopRec() {
   document.body.classList.remove('rec');
   label.textContent = '待機中';
   hint.textContent = '画面をタップで録画開始';
-  flip.disabled = false;
+  flip.disabled = false; qual.disabled = false;
   buzz([60, 80, 60]);
 }
 
@@ -124,7 +173,19 @@ function save() {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
   showToast('保存しました ✓');
+  recBytes = 0;
+  setTimeout(checkFree, 1500);
 }
+
+qual.addEventListener('click', e => {
+  e.stopPropagation();
+  if (rec && rec.state === 'recording') return;
+  q = (q + 1) % QUALS.length;
+  try { localStorage.setItem('tapcam-q', q); } catch(err){}
+  showLeft();
+});
+
+checkFree();
 
 $('stage').addEventListener('click', () => {
   if (!stream || busy) return;
