@@ -460,7 +460,7 @@ function countdown(sec) {
   buzz(30);
   cdTimer = setInterval(() => {
     n--;
-    if (n <= 0) { cancelCountdown(); startRec(); return; }
+    if (n <= 0) { cancelCountdown(); startRec(); dim.classList.add('show'); return; } // タイマーで始まったらすぐ暗くする
     showCount(n); buzz(30);
   }, 1000);
 }
