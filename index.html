@@ -433,8 +433,8 @@ function tick() {
   label.textContent = lim ? `REC ${mmss(s)} / ${mmss(lim)}` : `REC ${mmss(s)}`;
   $('dimTime').textContent = label.textContent;
   showLeft();
-  if (lim && s >= lim) { stopRec(true); showToast('時間になったので保存しました ✓'); return; }
-  if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(true); showToast('容量がいっぱいなので保存しました ✓'); }
+  if (lim && s >= lim) { stopRec(true); showToast(apple ? '時間になったので止めました' : '時間になったので保存しました ✓'); return; }
+  if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(true); showToast(apple ? '容量がいっぱいなので止めました' : '容量がいっぱいなので保存しました ✓'); }
 }
 
 let autoSave = false;
@@ -477,10 +477,18 @@ function save() {
   if (!chunks.length) { showToast('録画できませんでした'); dbDelete(id); return; }
   const blob = new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' });
   recBytes = 0;
-  if (autoSave) {
+  if (autoSave && !apple) {
+    // Android・PC：確認なしでそのままファイルに保存
     autoSave = false;
     setLast(blob, fileName(new Date(t0)), id);
     download(true);
+    return;
+  }
+  if (autoSave) {
+    // iPhone：タップしないと保存できない仕組みなので、保存パネルを出して待つ。
+    // 端末の中には残してあるので、このまま閉じても次に開いたとき取り戻せる
+    autoSave = false;
+    showSave(blob, fileName(new Date(t0)), id, '自動で止めました。iPhoneはボタンを押さないと保存できないので、下のボタンで保存してください。');
     return;
   }
   showSave(blob, fileName(new Date(t0)), id, '');
