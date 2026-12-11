@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>タップカメラ</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;color:#fff;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+#stage{position:fixed;inset:0;touch-action:manipulation}
+video{width:100%;height:100%;object-fit:cover;background:#000}
+video.mirror{transform:scaleX(-1)}
+
+/* 録画中：ふちを赤く点滅 */
+#frame{position:fixed;inset:0;pointer-events:none;border:0 solid #ff2d2d;transition:border-width .15s}
+body.rec #frame{border-width:10px;animation:blink 1s infinite}
+@keyframes blink{0%,100%{border-color:#ff2d2d}50%{border-color:rgba(255,45,45,.15)}}
+
+/* 上：REC表示と時間 */
+#top{position:fixed;top:calc(env(safe-area-inset-top) + 16px);left:0;right:0;display:flex;justify-content:center;pointer-events:none}
+#badge{display:flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;background:rgba(0,0,0,.55);font-size:18px;font-weight:700;letter-spacing:.05em}
+#dot{width:14px;height:14px;border-radius:50%;background:#888}
+body.rec #badge{background:#ff2d2d}
+body.rec #dot{background:#fff;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.2}}
+
+/* 下：案内とカメラ切替 */
+#bottom{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 24px);display:flex;align-items:center;justify-content:center;pointer-events:none}
+#hint{padding:10px 18px;border-radius:999px;background:rgba(0,0,0,.55);font-size:16px}
+body.rec #hint{background:rgba(255,45,45,.85)}
+#flip{position:fixed;right:20px;bottom:calc(env(safe-area-inset-bottom) + 18px);width:56px;height:56px;border-radius:50%;border:2px solid rgba(255,255,255,.8);background:rgba(0,0,0,.5);color:#fff;font-size:24px;display:grid;place-items:center}
+#flip:disabled{opacity:.3}
+
+/* 保存のお知らせ */
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+
+/* 最初の画面・エラー */
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#111;padding:24px;text-align:center}
+#start h1{font-size:30px}
+#start p{font-size:16px;line-height:1.6;color:#ccc;max-width:22em}
+#startBtn{font-size:18px;font-weight:700;padding:16px 36px;border-radius:999px;border:0;background:#ff2d2d;color:#fff}
+#err{color:#ff8080}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage"><video id="v" playsinline muted autoplay></video></div>
+<div id="frame"></div>
+<div id="top"><div id="badge"><span id="dot"></span><span id="label">待機中</span></div></div>
+<div id="bottom"><div id="hint">画面をタップで録画開始</div></div>
+<button id="flip" aria-label="カメラ切り替え">⟲</button>
+<div id="toast"></div>
+
+<div id="start">
+  <h1>タップカメラ</h1>
+  <p>画面をタップすると音なしで録画、もう一度タップで停止して保存します。</p>
+  <button id="startBtn">カメラを起動</button>
+  <p id="err"></p>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const v = $('v'), label = $('label'), hint = $('hint'), flip = $('flip'), toast = $('toast');
+let stream = null, rec = null, chunks = [], facing = 'environment', t0 = 0, timer = null, busy = false;
+
+// 端末が対応している動画形式を選ぶ（iPhoneはmp4、Android/PCはwebm）
+const mime = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
+  .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch(e){} };
+const pad = n => String(n).padStart(2,'0');
+const showToast = msg => { toast.textContent = msg; toast.classList.add('show'); clearTimeout(showToast.t); showToast.t = setTimeout(()=>toast.classList.remove('show'), 1800); };
+
+async function openCamera() {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false, // 音声なし
+    video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+  });
+  v.srcObject = stream;
+  v.classList.toggle('mirror', facing === 'user');
+  await v.play().catch(()=>{});
+}
+
+function startRec() {
+  chunks = [];
+  rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = save;
+  rec.start(1000);
+  t0 = Date.now();
+  document.body.classList.add('rec');
+  label.textContent = 'REC 00:00';
+  hint.textContent = 'タップで停止';
+  flip.disabled = true;
+  timer = setInterval(() => {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    label.textContent = `REC ${pad(Math.floor(s/60))}:${pad(s%60)}`;
+  }, 250);
+  buzz(80);
+}
+
+function stopRec() {
+  clearInterval(timer);
+  if (rec && rec.state !== 'inactive') rec.stop();
+  document.body.classList.remove('rec');
+  label.textContent = '待機中';
+  hint.textContent = '画面をタップで録画開始';
+  flip.disabled = false;
+  buzz([60, 80, 60]);
+}
+
+function save() {
+  if (!chunks.length) { showToast('録画できませんでした'); return; }
+  const blob = new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' });
+  const d = new Date();
+  const name = `video_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  showToast('保存しました ✓');
+}
+
+$('stage').addEventListener('click', () => {
+  if (!stream || busy) return;
+  busy = true; setTimeout(() => busy = false, 400); // 連打防止
+  if (rec && rec.state === 'recording') stopRec(); else startRec();
+});
+
+flip.addEventListener('click', async e => {
+  e.stopPropagation();
+  if (rec && rec.state === 'recording') return;
+  facing = facing === 'environment' ? 'user' : 'environment';
+  try { await openCamera(); } catch(err) { showToast('切り替えできませんでした'); }
+});
+
+$('startBtn').addEventListener('click', async () => {
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    $('err').textContent = 'このブラウザは録画に対応していません。'; return;
+  }
+  try {
+    await openCamera();
+    $('start').remove();
+  } catch(err) {
+    $('err').textContent = 'カメラを使えませんでした。ブラウザの設定でカメラを許可し、https のページで開いてください。';
+  }
+});
+}
+</script>
+</body>
+</html>
