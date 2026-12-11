@@ -25,7 +25,7 @@ body.rec #dot{background:#fff;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.2}}
 
 /* 下：案内とカメラ切替 */
-#bottom{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 24px);display:flex;align-items:center;justify-content:center;pointer-events:none}
+#bottom{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 90px);display:flex;align-items:center;justify-content:center;pointer-events:none}
 #hint{padding:10px 18px;border-radius:999px;background:rgba(0,0,0,.55);font-size:16px}
 body.rec #hint{background:rgba(255,45,45,.85)}
 #flip{position:fixed;right:20px;bottom:calc(env(safe-area-inset-bottom) + 18px);width:56px;height:56px;border-radius:50%;border:2px solid rgba(255,255,255,.8);background:rgba(0,0,0,.5);color:#fff;font-size:24px;display:grid;place-items:center}
@@ -39,7 +39,7 @@ body.rec #hint{background:rgba(255,45,45,.85)}
 #left.low{background:#ffb020;color:#000;font-weight:700}
 
 /* 保存のお知らせ */
-#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center}
+#toast{white-space:nowrap;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center}
 #toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
 
 /* 最初の画面・エラー */
@@ -97,7 +97,7 @@ const QUALS = [
   { name: '高画質', bps: 10000000 }  // 約1.2MB/秒
 ];
 let q = 1;
-try { const s = +localStorage.getItem('tapcam-q'); if (s >= 0 && s < QUALS.length) q = s; } catch(e){}
+try { const r = localStorage.getItem('tapcam-q'); if (r !== null && +r >= 0 && +r < QUALS.length) q = +r; } catch(e){}
 let freeBytes = null, recBytes = 0;
 const leftEl = $('left'), qual = $('qual');
 
