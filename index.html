@@ -3,74 +3,138 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>タップカメラ</title>
+<title>RECタッチ</title>
+<meta name="description" content="画面をタップするだけで音なし動画を録画できるカメラ">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RECタッチ">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;background:#000;color:#fff;font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+button{font-family:inherit;cursor:pointer}
 #stage{position:fixed;inset:0;touch-action:manipulation}
-video{width:100%;height:100%;object-fit:cover;background:#000}
-video.mirror{transform:scaleX(-1)}
+#stage video{width:100%;height:100%;object-fit:cover;background:#000}
+#stage video.mirror{transform:scaleX(-1)}
 
 /* 録画中：ふちを赤く点滅 */
-#frame{position:fixed;inset:0;pointer-events:none;border:0 solid #ff2d2d;transition:border-width .15s}
+#frame{position:fixed;inset:0;pointer-events:none;border:0 solid #ff2d2d;transition:border-width .15s;z-index:5}
 body.rec #frame{border-width:10px;animation:blink 1s infinite}
 @keyframes blink{0%,100%{border-color:#ff2d2d}50%{border-color:rgba(255,45,45,.15)}}
 
-/* 上：REC表示と時間 */
-#top{position:fixed;top:calc(env(safe-area-inset-top) + 16px);left:0;right:0;display:flex;justify-content:center;pointer-events:none}
+/* 上：REC表示・時間・撮れる時間 */
+#top{position:fixed;top:calc(env(safe-area-inset-top) + 16px);left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;z-index:6}
 #badge{display:flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;background:rgba(0,0,0,.55);font-size:18px;font-weight:700;letter-spacing:.05em}
 #dot{width:14px;height:14px;border-radius:50%;background:#888}
 body.rec #badge{background:#ff2d2d}
 body.rec #dot{background:#fff;animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.2}}
-
-/* 下：案内とカメラ切替 */
-#bottom{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 90px);display:flex;align-items:center;justify-content:center;pointer-events:none}
-#hint{padding:10px 18px;border-radius:999px;background:rgba(0,0,0,.55);font-size:16px}
-body.rec #hint{background:rgba(255,45,45,.85)}
-#flip{position:fixed;right:20px;bottom:calc(env(safe-area-inset-bottom) + 18px);width:56px;height:56px;border-radius:50%;border:2px solid rgba(255,255,255,.8);background:rgba(0,0,0,.5);color:#fff;font-size:24px;display:grid;place-items:center}
-#flip:disabled{opacity:.3}
-#qual{position:fixed;left:20px;bottom:calc(env(safe-area-inset-bottom) + 18px);height:56px;padding:0 16px;border-radius:999px;border:2px solid rgba(255,255,255,.8);background:rgba(0,0,0,.5);color:#fff;font-size:15px;font-weight:700}
-#qual:disabled{opacity:.3}
-
-/* 撮れる時間 */
-#top{flex-direction:column;align-items:center;gap:8px}
 #left{padding:6px 14px;border-radius:999px;background:rgba(0,0,0,.55);font-size:15px}
 #left.low{background:#ffb020;color:#000;font-weight:700}
+#tinfo{padding:6px 14px;border-radius:999px;background:rgba(0,0,0,.55);font-size:15px;display:none}
+#tinfo.on{display:block}
 
-/* 保存のお知らせ */
-#toast{white-space:nowrap;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center}
+/* 下：案内とボタン */
+#hint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 90px);text-align:center;pointer-events:none;z-index:6}
+#hint span{display:inline-block;padding:10px 18px;border-radius:999px;background:rgba(0,0,0,.55);font-size:16px}
+body.rec #hint span{background:rgba(255,45,45,.85)}
+#bar{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 18px);display:flex;gap:10px;align-items:center;z-index:6}
+#bar button{height:56px;border-radius:999px;border:2px solid rgba(255,255,255,.8);background:rgba(0,0,0,.5);color:#fff;font-size:15px;font-weight:700;padding:0 16px;white-space:nowrap}
+#bar button:disabled{opacity:.3}
+#bar .sp{flex:1}
+#flip{width:56px;padding:0!important;font-size:24px!important;display:grid;place-items:center}
+#dimBtn{display:none}
+body.rec #flip{display:none}
+body.rec #dimBtn{display:block}
+
+/* タイマー設定 */
+#tPanel{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 86px);max-width:420px;margin:0 auto;background:rgba(28,28,30,.96);border-radius:18px;padding:16px;display:none;gap:12px;z-index:8}
+#tPanel.show{display:grid}
+#tPanel h3{font-size:15px;color:#bbb;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid #555;background:#2c2c2e;color:#fff;font-size:15px}
+.chips button.on{background:#ff2d2d;border-color:#ff2d2d;font-weight:700}
+#tDone{min-height:48px;border-radius:12px;border:0;background:#3a3a3c;color:#fff;font-size:16px;font-weight:700}
+
+/* カウントダウン */
+#count{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(0,0,0,.35);z-index:9}
+#count.show{display:flex}
+#countNum{font-size:140px;font-weight:800;line-height:1;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+#count p{font-size:16px;background:rgba(0,0,0,.6);padding:8px 16px;border-radius:999px}
+
+/* 画面を暗くする */
+#dim{position:fixed;inset:0;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:20}
+#dim.show{display:flex}
+#dimRec{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;color:#8a2020}
+#dimRec i{width:12px;height:12px;border-radius:50%;background:#8a2020;animation:pulse 1s infinite}
+#dim p{font-size:14px;color:#555}
+
+/* お知らせ */
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center;white-space:nowrap;z-index:30}
 #toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
 
-/* 最初の画面・エラー */
-#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#111;padding:24px;text-align:center}
-#start h1{font-size:30px}
+/* 撮影後の確認と保存 */
+#saveBox{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6);padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);z-index:15}
+#saveBox.show{display:flex}
+#savePanel{width:100%;max-width:420px;max-height:100%;overflow:auto;background:#1c1c1e;border-radius:20px;padding:16px;display:grid;gap:12px;text-align:center}
+#preview{width:100%;max-height:48vh;border-radius:12px;background:#000;object-fit:contain}
+#saveMsg{font-size:16px;color:#ddd}
+#savePanel button{font-size:18px;font-weight:700;min-height:54px;border-radius:14px;border:0;color:#fff;background:#3a3a3c}
+#savePhoto{background:#ff2d2d!important}
+
+/* 最初の画面 */
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#111;padding:24px;text-align:center;z-index:40}
+#start h1{font-size:34px;letter-spacing:.02em}
+#start h1 b{color:#ff2d2d}
 #start p{font-size:16px;line-height:1.6;color:#ccc;max-width:22em}
 #startBtn{font-size:18px;font-weight:700;padding:16px 36px;border-radius:999px;border:0;background:#ff2d2d;color:#fff}
 #err{color:#ff8080}
-
-/* 撮影後の保存パネル */
-#saveBox{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.5);padding:16px 16px calc(env(safe-area-inset-bottom) + 16px)}
-#saveBox.show{display:flex}
-#savePanel{width:100%;max-width:420px;background:#1c1c1e;border-radius:20px;padding:20px;display:grid;gap:12px;text-align:center}
-#savePanel p{font-size:16px;color:#ddd}
-#savePanel button{font-size:18px;font-weight:700;min-height:54px;border-radius:14px;border:0;color:#fff;background:#3a3a3c}
-#savePhoto{background:#ff2d2d!important}
+#start #addHome{font-size:14px;color:#999}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <div id="stage"><video id="v" playsinline muted autoplay></video></div>
 <div id="frame"></div>
-<div id="top"><div id="badge"><span id="dot"></span><span id="label">待機中</span></div><div id="left">撮れる時間を計算中…</div></div>
-<div id="bottom"><div id="hint">画面をタップで録画開始</div></div>
-<button id="flip" aria-label="カメラ切り替え">⟲</button>
-<button id="qual" aria-label="画質切り替え">画質：標準</button>
+
+<div id="top">
+  <div id="badge"><span id="dot"></span><span id="label">待機中</span></div>
+  <div id="left">撮れる時間を計算中…</div>
+  <div id="tinfo"></div>
+</div>
+
+<div id="hint"><span id="hintText">画面をタップで録画開始</span></div>
+<div id="bar">
+  <button id="qual" aria-label="画質切り替え">画質：標準</button>
+  <button id="timerBtn" aria-label="タイマー設定">タイマー</button>
+  <span class="sp"></span>
+  <button id="flip" aria-label="カメラ切り替え">⟲</button>
+  <button id="dimBtn" aria-label="画面を暗くする">画面を暗く</button>
+</div>
+
+<div id="tPanel">
+  <h3>録画が始まるまで</h3>
+  <div class="chips" id="delayChips"></div>
+  <h3>自動で止める</h3>
+  <div class="chips" id="limitChips"></div>
+  <button id="tDone">閉じる</button>
+</div>
+
+<div id="count"><div id="countNum">3</div><p>タップでキャンセル</p></div>
+
+<div id="dim"><div id="dimRec"><i></i><span id="dimTime">REC 00:00</span></div><p>録画中です。タップで元の画面に戻ります</p></div>
+
 <div id="toast"></div>
 
 <div id="saveBox">
   <div id="savePanel">
-    <p id="saveMsg">撮れました。写真に保存しますか？</p>
+    <video id="preview" playsinline controls muted></video>
+    <p id="saveMsg">撮れました。確認して保存してください。</p>
     <button id="savePhoto">写真に保存</button>
     <button id="saveFile">ファイルに保存</button>
     <button id="saveClose">保存しないで閉じる</button>
@@ -78,30 +142,50 @@ body.rec #hint{background:rgba(255,45,45,.85)}
 </div>
 
 <div id="start">
-  <h1>タップカメラ</h1>
-  <p>画面をタップすると音なしで録画、もう一度タップで停止して保存します。</p>
+  <h1><b>●</b> RECタッチ</h1>
+  <p>画面をタップすると音なしで録画、もう一度タップで停止します。</p>
   <button id="startBtn">カメラを起動</button>
   <p id="err"></p>
+  <p id="addHome">ホーム画面に追加すると、アプリのように全画面で使えます（共有ボタン →「ホーム画面に追加」）</p>
 </div>
 
 <script>
 {
 const $ = id => document.getElementById(id);
-const v = $('v'), label = $('label'), hint = $('hint'), flip = $('flip'), toast = $('toast');
-let stream = null, rec = null, chunks = [], facing = 'environment', t0 = 0, timer = null, busy = false;
+const v = $('v'), label = $('label'), hintText = $('hintText'), flip = $('flip'), toast = $('toast');
+const leftEl = $('left'), qual = $('qual'), timerBtn = $('timerBtn'), tinfo = $('tinfo');
+const saveBox = $('saveBox'), preview = $('preview'), dim = $('dim'), count = $('count');
 
-// 画質（ビットレート）。1秒あたりのおおよそのサイズ
+// ---- 設定 ----
 const QUALS = [
   { name: '節約',   bps: 2500000 },  // 約0.3MB/秒
   { name: '標準',   bps: 5000000 },  // 約0.6MB/秒
   { name: '高画質', bps: 10000000 }  // 約1.2MB/秒
 ];
-let q = 1;
-try { const r = localStorage.getItem('tapcam-q'); if (r !== null && +r >= 0 && +r < QUALS.length) q = +r; } catch(e){}
-let freeBytes = null, recBytes = 0;
-const leftEl = $('left'), qual = $('qual');
+const DELAYS = [0, 3, 10];               // 秒
+const LIMITS = [0, 60, 300, 600, 1800];  // 秒（0はなし）
+const load = (k, max, def) => { try { const r = localStorage.getItem(k); if (r !== null && +r >= 0 && +r < max) return +r; } catch(e){} return def; };
+const store = (k, val) => { try { localStorage.setItem(k, val); } catch(e){} };
+let q = load('rectouch-q', QUALS.length, 1);
+let di = load('rectouch-delay', DELAYS.length, 0);
+let li = load('rectouch-limit', LIMITS.length, 0);
 
-// ブラウザが使える空き容量を調べる
+// ---- 状態 ----
+let stream = null, rec = null, chunks = [], facing = 'environment', t0 = 0, timer = null, busy = false;
+let freeBytes = null, recBytes = 0, wakeLock = null, cdTimer = null;
+let lastBlob = null, lastName = '', lastUrl = null;
+
+const mime = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
+  .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
+const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+
+const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch(e){} };
+const pad = n => String(n).padStart(2,'0');
+const mmss = s => `${pad(Math.floor(s/60))}:${pad(s%60)}`;
+const isRec = () => !!rec && rec.state === 'recording';
+const showToast = msg => { toast.textContent = msg; toast.classList.add('show'); clearTimeout(showToast.t); showToast.t = setTimeout(()=>toast.classList.remove('show'), 1800); };
+
+// ---- 撮れる時間 ----
 async function checkFree() {
   try {
     if (navigator.storage && navigator.storage.estimate) {
@@ -111,30 +195,37 @@ async function checkFree() {
   } catch(e){}
   showLeft();
 }
-
-function fmtMin(sec) {
-  if (sec >= 3600) { const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60); return `${h}時間${m}分`; }
+function fmtLen(sec) {
+  if (sec >= 3600) return `${Math.floor(sec/3600)}時間${Math.floor(sec%3600/60)}分`;
   if (sec >= 60) return `${Math.floor(sec/60)}分`;
   return `${Math.max(0, Math.floor(sec))}秒`;
 }
-
 function showLeft() {
   qual.textContent = `画質：${QUALS[q].name}`;
   if (freeBytes == null) { leftEl.textContent = '撮れる時間：この端末では分かりません'; leftEl.classList.remove('low'); return; }
   const sec = (freeBytes - recBytes) / (QUALS[q].bps / 8);
-  leftEl.textContent = `あと約 ${fmtMin(sec)} 撮れます`;
+  leftEl.textContent = `あと約 ${fmtLen(sec)} 撮れます`;
   leftEl.classList.toggle('low', sec < 60);
 }
 
-// 端末が対応している動画形式を選ぶ（iPhoneはmp4、Android/PCはwebm）
-const mime = ['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
-  .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
-const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+// ---- タイマー表示 ----
+const delayName = i => DELAYS[i] ? `${DELAYS[i]}秒後` : 'すぐ';
+const limitName = i => LIMITS[i] ? `${LIMITS[i]/60}分` : 'なし';
+function showTimerInfo() {
+  const parts = [];
+  if (DELAYS[di]) parts.push(`${DELAYS[di]}秒後に開始`);
+  if (LIMITS[li]) parts.push(`${LIMITS[li]/60}分で自動停止`);
+  timerBtn.textContent = parts.length ? 'タイマー ●' : 'タイマー';
+  tinfo.textContent = parts.join('・');
+  tinfo.classList.toggle('on', parts.length > 0 && !isRec());
+}
+function drawChips() {
+  $('delayChips').innerHTML = DELAYS.map((_, i) => `<button data-i="${i}" class="${i===di?'on':''}">${delayName(i)}</button>`).join('');
+  $('limitChips').innerHTML = LIMITS.map((_, i) => `<button data-i="${i}" class="${i===li?'on':''}">${limitName(i)}</button>`).join('');
+  showTimerInfo();
+}
 
-const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch(e){} };
-const pad = n => String(n).padStart(2,'0');
-const showToast = msg => { toast.textContent = msg; toast.classList.add('show'); clearTimeout(showToast.t); showToast.t = setTimeout(()=>toast.classList.remove('show'), 1800); };
-
+// ---- カメラ ----
 async function openCamera() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = await navigator.mediaDevices.getUserMedia({
@@ -146,6 +237,16 @@ async function openCamera() {
   await v.play().catch(()=>{});
 }
 
+// 録画中は画面が自動で消えないようにする
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen');
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch(e){}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && isRec()) keepAwake(true); });
+
+// ---- 録画 ----
 function startRec() {
   chunks = []; recBytes = 0;
   const opt = { videoBitsPerSecond: QUALS[q].bps };
@@ -156,68 +257,91 @@ function startRec() {
   rec.start(1000);
   t0 = Date.now();
   document.body.classList.add('rec');
-  label.textContent = 'REC 00:00';
-  hint.textContent = 'タップで停止';
-  flip.disabled = true; qual.disabled = true;
-  timer = setInterval(() => {
-    const s = Math.floor((Date.now() - t0) / 1000);
-    label.textContent = `REC ${pad(Math.floor(s/60))}:${pad(s%60)}`;
-    showLeft();
-    // 容量がなくなりそうなら自動で止めて保存
-    if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(); showToast('容量がいっぱいなので保存しました'); }
-  }, 250);
+  qual.disabled = timerBtn.disabled = true;
+  hintText.textContent = 'タップで停止';
+  showTimerInfo();
+  keepAwake(true);
+  tick();
+  timer = setInterval(tick, 250);
   buzz(80);
+}
+
+function tick() {
+  const s = Math.floor((Date.now() - t0) / 1000), lim = LIMITS[li];
+  label.textContent = lim ? `REC ${mmss(s)} / ${mmss(lim)}` : `REC ${mmss(s)}`;
+  $('dimTime').textContent = label.textContent;
+  showLeft();
+  if (lim && s >= lim) { stopRec(); showToast('時間になったので止めました'); return; }
+  if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(); showToast('容量がいっぱいなので止めました'); }
 }
 
 function stopRec() {
   clearInterval(timer);
-  if (rec && rec.state !== 'inactive') rec.stop();
+  if (isRec()) rec.stop();
   document.body.classList.remove('rec');
+  dim.classList.remove('show');
   label.textContent = '待機中';
-  hint.textContent = '画面をタップで録画開始';
-  flip.disabled = false; qual.disabled = false;
+  hintText.textContent = '画面をタップで録画開始';
+  qual.disabled = timerBtn.disabled = false;
+  showTimerInfo();
+  keepAwake(false);
   buzz([60, 80, 60]);
 }
 
+// 「○秒後に開始」のカウントダウン
+function countdown(sec) {
+  let n = sec;
+  $('countNum').textContent = n;
+  count.classList.add('show');
+  buzz(30);
+  cdTimer = setInterval(() => {
+    n--;
+    if (n <= 0) { cancelCountdown(); startRec(); return; }
+    $('countNum').textContent = n; buzz(30);
+  }, 1000);
+}
+function cancelCountdown() { clearInterval(cdTimer); cdTimer = null; count.classList.remove('show'); }
+count.addEventListener('click', () => { cancelCountdown(); showToast('キャンセルしました'); });
+
+// ---- 撮影後：その場で確認して保存 ----
 function save() {
   if (!chunks.length) { showToast('録画できませんでした'); return; }
   const blob = new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' });
   const d = new Date();
-  const name = `video_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
-  lastBlob = blob; lastName = name;
+  lastName = `RECタッチ_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
+  lastBlob = blob;
   recBytes = 0;
+  if (lastUrl) URL.revokeObjectURL(lastUrl);
+  lastUrl = URL.createObjectURL(blob);
+  preview.src = lastUrl;
   let canShare = false;
-  try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch(e){}
-  if (canShare) {
-    $('saveMsg').textContent = '撮れました。写真に保存しますか？';
-    delete saveBox.dataset.sure;
-    saveBox.classList.add('show');
-  } else {
-    download(); // 共有できない端末はそのままダウンロード
-  }
-}
-
-let lastBlob = null, lastName = '';
-const saveBox = $('saveBox');
-
-function download() {
-  if (!lastBlob) return;
-  const url = URL.createObjectURL(lastBlob);
-  const a = document.createElement('a');
-  a.href = url; a.download = lastName;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  showToast('ファイルに保存しました ✓');
-  closeSave();
+  try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], lastName, { type: blob.type })] })); } catch(e){}
+  $('savePhoto').style.display = canShare ? '' : 'none';
+  $('saveMsg').textContent = canShare ? '撮れました。確認して「写真に保存」を押してください。' : '撮れました。確認して保存してください。';
+  delete saveBox.dataset.sure;
+  saveBox.classList.add('show');
+  preview.play().catch(()=>{});
 }
 
 function closeSave() {
   saveBox.classList.remove('show');
+  preview.pause(); preview.removeAttribute('src'); preview.load();
+  if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; }
   lastBlob = null;
   setTimeout(checkFree, 1500);
 }
 
-// 共有メニューを出す → 「ビデオを保存」で写真に入る
+function download() {
+  if (!lastBlob) return;
+  const a = document.createElement('a');
+  a.href = lastUrl; a.download = lastName;
+  document.body.appendChild(a); a.click(); a.remove();
+  showToast('ファイルに保存しました ✓');
+  const keep = lastUrl; lastUrl = null; // ダウンロードが終わるまで消さない
+  setTimeout(() => URL.revokeObjectURL(keep), 60000);
+  closeSave();
+}
+
 $('savePhoto').addEventListener('click', async () => {
   if (!lastBlob) return;
   try {
@@ -225,43 +349,47 @@ $('savePhoto').addEventListener('click', async () => {
     showToast('保存しました ✓');
     closeSave();
   } catch(err) {
-    if (err && err.name === 'AbortError') {
-      $('saveMsg').textContent = 'キャンセルしました。もう一度選べます。';
-    } else {
-      $('saveMsg').textContent = '共有できませんでした。「ファイルに保存」を使ってください。';
-    }
+    $('saveMsg').textContent = (err && err.name === 'AbortError')
+      ? 'キャンセルしました。もう一度選べます。'
+      : '共有できませんでした。「ファイルに保存」を使ってください。';
   }
 });
 $('saveFile').addEventListener('click', download);
 $('saveClose').addEventListener('click', () => {
-  saveBox.classList.remove('show');
-  $('saveMsg').textContent = '本当に保存しないで閉じますか？もう一度押すと消えます。';
-  if (saveBox.dataset.sure) { delete saveBox.dataset.sure; closeSave(); showToast('保存しませんでした'); }
-  else { saveBox.dataset.sure = '1'; saveBox.classList.add('show'); }
+  if (saveBox.dataset.sure) { closeSave(); showToast('保存しませんでした'); return; }
+  saveBox.dataset.sure = '1';
+  $('saveMsg').textContent = '本当に消しますか？もう一度押すと消えます。';
 });
 
-qual.addEventListener('click', e => {
-  e.stopPropagation();
-  if (rec && rec.state === 'recording') return;
-  q = (q + 1) % QUALS.length;
-  try { localStorage.setItem('tapcam-q', q); } catch(err){}
-  showLeft();
-});
-
-checkFree();
-
+// ---- 操作 ----
 $('stage').addEventListener('click', () => {
-  if (!stream || busy) return;
+  if (!stream || busy || cdTimer) return;
+  if ($('tPanel').classList.contains('show')) { $('tPanel').classList.remove('show'); return; }
   busy = true; setTimeout(() => busy = false, 400); // 連打防止
-  if (rec && rec.state === 'recording') stopRec(); else startRec();
+  if (isRec()) stopRec();
+  else if (DELAYS[di]) countdown(DELAYS[di]);
+  else startRec();
 });
 
-flip.addEventListener('click', async e => {
-  e.stopPropagation();
-  if (rec && rec.state === 'recording') return;
+flip.addEventListener('click', async () => {
+  if (isRec()) return;
   facing = facing === 'environment' ? 'user' : 'environment';
   try { await openCamera(); } catch(err) { showToast('切り替えできませんでした'); }
 });
+
+qual.addEventListener('click', () => {
+  if (isRec()) return;
+  q = (q + 1) % QUALS.length; store('rectouch-q', q); showLeft();
+});
+
+timerBtn.addEventListener('click', () => { if (!isRec()) $('tPanel').classList.toggle('show'); });
+$('tDone').addEventListener('click', () => $('tPanel').classList.remove('show'));
+$('delayChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; di = +b.dataset.i; store('rectouch-delay', di); drawChips(); });
+$('limitChips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; li = +b.dataset.i; store('rectouch-limit', li); drawChips(); });
+
+// 画面を暗く（録画は続く）
+$('dimBtn').addEventListener('click', () => { if (isRec()) dim.classList.add('show'); });
+dim.addEventListener('click', () => dim.classList.remove('show'));
 
 $('startBtn').addEventListener('click', async () => {
   if (!navigator.mediaDevices || !window.MediaRecorder) {
@@ -271,9 +399,15 @@ $('startBtn').addEventListener('click', async () => {
     await openCamera();
     $('start').remove();
   } catch(err) {
-    $('err').textContent = 'カメラを使えませんでした。ブラウザの設定でカメラを許可し、https のページで開いてください。';
+    $('err').textContent = 'カメラを使えませんでした。ブラウザの設定でカメラを許可してください。';
   }
 });
+
+// ホーム画面から開いたときは案内を出さない
+if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) $('addHome').remove();
+
+drawChips();
+checkFree();
 }
 </script>
 </body>
