@@ -96,11 +96,14 @@ body.rec #dimBtn{display:block}
 /* 撮影後の確認と保存 */
 #saveBox{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6);padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);z-index:15}
 #saveBox.show{display:flex}
-#savePanel{width:100%;max-width:420px;max-height:100%;overflow:auto;background:#1c1c1e;border-radius:20px;padding:16px;display:grid;gap:12px;text-align:center}
-#preview{width:100%;max-height:48vh;border-radius:12px;background:#000;object-fit:contain}
+#savePanel{width:100%;max-width:520px;max-height:100%;overflow:auto;background:#1c1c1e;border-radius:20px;padding:16px;display:grid;gap:12px;text-align:center}
+#preview{width:100%;max-height:26vh;border-radius:12px;background:#000;object-fit:contain}
 #saveMsg{font-size:16px;color:#ddd}
 #savePanel button{font-size:18px;font-weight:700;min-height:54px;border-radius:14px;border:0;color:#fff;background:#3a3a3c}
-#savePhoto{background:#ff2d2d!important}
+/* 写真に保存：大きくして押しやすく（パネルの外の暗いところをタップしても保存） */
+#savePhoto{background:#ff2d2d!important;min-height:34vh!important;font-size:28px!important;border-radius:18px!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+#savePhoto small{font-size:15px;font-weight:600;opacity:.9}
+#savePhoto:active{transform:scale(.98);filter:brightness(.9)}
 
 /* 最初の画面 */
 #start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#111;padding:24px;text-align:center;z-index:40}
@@ -155,9 +158,9 @@ body.rec #dimBtn{display:block}
 
 <div id="saveBox">
   <div id="savePanel">
-    <video id="preview" playsinline controls muted></video>
     <p id="saveMsg">撮れました。確認して保存してください。</p>
-    <button id="savePhoto">写真に保存</button>
+    <button id="savePhoto">写真に保存<small>まわりの暗いところをタップしてもOK</small></button>
+    <video id="preview" playsinline controls muted></video>
     <button id="saveFile">ファイルに保存</button>
     <button id="saveClose">保存しないで閉じる</button>
   </div>
@@ -488,7 +491,7 @@ function save() {
     // iPhone：タップしないと保存できない仕組みなので、保存パネルを出して待つ。
     // 端末の中には残してあるので、このまま閉じても次に開いたとき取り戻せる
     autoSave = false;
-    showSave(blob, fileName(new Date(t0)), id, '自動で止めました。iPhoneはボタンを押さないと保存できないので、下のボタンで保存してください。');
+    showSave(blob, fileName(new Date(t0)), id, '自動で止めました。赤いところをタップして保存してください。');
     return;
   }
   showSave(blob, fileName(new Date(t0)), id, '');
@@ -547,6 +550,10 @@ $('savePhoto').addEventListener('click', async () => {
   }
 });
 $('saveFile').addEventListener('click', () => download());
+// パネルの外（暗いところ）をタップしても写真に保存
+saveBox.addEventListener('click', e => {
+  if (e.target === saveBox && $('savePhoto').style.display !== 'none') $('savePhoto').click();
+});
 $('saveClose').addEventListener('click', () => {
   if (saveBox.dataset.sure) { closeSave(); showToast('保存しませんでした'); return; }
   saveBox.dataset.sure = '1';
