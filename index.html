@@ -93,15 +93,52 @@ body.rec #dimBtn{display:block}
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center;white-space:nowrap;z-index:30}
 #toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
 
-/* 撮影後の確認と保存 */
-#saveBox{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6);padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);z-index:15}
+/* フォルダボタン */
+#bar #folderBtn{position:relative;width:56px;padding:0;border-radius:14px;overflow:visible;font-size:12px}
+#folderImg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:12px}
+#folderImg:not([hidden])+.fl{display:none}
+#folderCount{position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#ff2d2d;font-size:13px;line-height:22px}
+@media (max-width:370px){#bar{gap:6px}#bar button{padding:0 10px}}
+
+/* フォルダの中 */
+#gal{position:fixed;inset:0;background:#111;display:none;flex-direction:column;z-index:25;padding-top:env(safe-area-inset-top)}
+#gal.show{display:flex}
+#gal header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;gap:8px}
+#gal header h1{font-size:20px}
+#gal header button{min-height:44px;padding:0 14px;border-radius:999px;border:0;background:#2c2c2e;color:#fff;font-size:16px;font-weight:700}
+#galSum{padding:0 16px 8px;font-size:14px;color:#aaa}
+#galBody{flex:1;overflow-y:auto;padding:0 12px 24px}
+#galBody h2{font-size:16px;margin:16px 4px 8px;color:#ddd}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.it{position:relative;aspect-ratio:3/4;border:0;padding:0;background:#222;border-radius:8px;overflow:hidden;color:#fff}
+.it img{width:100%;height:100%;object-fit:cover;display:block}
+.it .noimg{display:grid;place-items:center;height:100%;font-size:28px;color:#666}
+.it .tm,.it .dur{position:absolute;bottom:4px;font-size:12px;font-weight:700;background:rgba(0,0,0,.6);padding:1px 6px;border-radius:6px}
+.it .tm{left:4px}.it .dur{right:4px}
+.it .ok{position:absolute;top:4px;left:4px;font-size:11px;font-weight:700;background:#1f9d55;padding:2px 6px;border-radius:6px}
+.it .chk{display:none;position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:rgba(0,0,0,.3)}
+#gal.selecting .it .chk{display:block}
+.it.sel{outline:3px solid #ff2d2d;outline-offset:-3px}
+.it.sel .chk{background:#ff2d2d;border-color:#ff2d2d}
+.it.sel .chk::after{content:"✓";display:block;text-align:center;line-height:22px;font-size:15px;font-weight:800}
+.empty{text-align:center;color:#888;margin-top:30vh;line-height:1.8}
+#gal footer{display:none;gap:8px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:#1c1c1e}
+#gal.selecting footer{display:flex}
+#gal footer button{flex:1;min-height:52px;border-radius:14px;border:0;background:#3a3a3c;color:#fff;font-size:15px;font-weight:700}
+#gal footer #galSave{flex:1.4;background:#ff2d2d}
+#gal footer button:disabled{opacity:.35}
+
+/* 1本ずつ見る・保存する */
+#saveBox{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.7);padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);z-index:28}
 #saveBox.show{display:flex}
+#savePanel .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#saveDel{background:#5a1f1f!important}
 #savePanel{width:100%;max-width:520px;max-height:100%;overflow:auto;background:#1c1c1e;border-radius:20px;padding:16px;display:grid;gap:12px;text-align:center}
 #preview{width:100%;max-height:26vh;border-radius:12px;background:#000;object-fit:contain}
 #saveMsg{font-size:16px;color:#ddd}
 #savePanel button{font-size:18px;font-weight:700;min-height:54px;border-radius:14px;border:0;color:#fff;background:#3a3a3c}
 /* 写真に保存：大きくして押しやすく（パネルの外の暗いところをタップしても保存） */
-#savePhoto{background:#ff2d2d!important;min-height:34vh!important;font-size:28px!important;border-radius:18px!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+#savePhoto{background:#ff2d2d!important;min-height:30vh!important;font-size:28px!important;border-radius:18px!important;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
 #savePhoto small{font-size:15px;font-weight:600;opacity:.9}
 #savePhoto:active{transform:scale(.98);filter:brightness(.9)}
 
@@ -133,6 +170,7 @@ body.rec #dimBtn{display:block}
 <canvas id="cv" hidden></canvas>
 <div id="hint"><span id="hintText">画面をタップで録画開始</span></div>
 <div id="bar">
+  <button id="folderBtn" aria-label="フォルダを開く"><img id="folderImg" alt="" hidden><span class="fl">フォルダ</span><span id="folderCount" hidden></span></button>
   <button id="qual" aria-label="画質切り替え">画質：標準</button>
   <button id="timerBtn" aria-label="タイマー設定">タイマー</button>
   <span class="sp"></span>
@@ -156,13 +194,20 @@ body.rec #dimBtn{display:block}
 
 <div id="toast"></div>
 
+<div id="gal">
+  <header><button id="galClose">← 戻る</button><h1>フォルダ</h1><button id="galSelect">選択</button></header>
+  <p id="galSum"></p>
+  <div id="galBody"></div>
+  <footer><button id="galAll">全部選ぶ</button><button id="galSave">写真に保存（0）</button><button id="galDel">削除（0）</button></footer>
+</div>
+
 <div id="saveBox">
   <div id="savePanel">
-    <p id="saveMsg">撮れました。確認して保存してください。</p>
+    <p id="saveMsg"></p>
     <button id="savePhoto">写真に保存<small>まわりの暗いところをタップしてもOK</small></button>
     <video id="preview" playsinline controls muted></video>
     <button id="saveFile">ファイルに保存</button>
-    <button id="saveClose">保存しないで閉じる</button>
+    <div class="row2"><button id="saveDel">フォルダから消す</button><button id="saveClose">閉じる</button></div>
   </div>
 </div>
 
@@ -356,7 +401,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // 録画中や未保存の動画があるときは、閉じる前に確認を出す
 window.addEventListener('beforeunload', e => {
-  if (isRec() || lastBlob) { e.preventDefault(); e.returnValue = ''; }
+  if (isRec()) { e.preventDefault(); e.returnValue = ''; }
 });
 
 // ---- 撮りながら少しずつ端末に保存（落ちても次に開いたとき取り戻せる） ----
@@ -393,20 +438,25 @@ function saveChunk(id, blob) {
   chain = chain.then(async () => { try { await dbPut('chunks', { sid: id, n, data: await blob.arrayBuffer() }); } catch(e){} });
 }
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-// 前回落ちたときの録画を探して、保存パネルに出す
+// 前回落ちたときの録画を探して、フォルダに入れる
 async function recover() {
   try {
     const d = await db();
     const ss = await req(d.transaction('sessions').objectStore('sessions').getAll());
-    for (const se of ss.sort((a, b) => a.sid - b.sid)) {
-      if (se.sid === sid) continue;
+    let found = 0;
+    for (const se of ss) {
+      if (se.done || se.sid === sid) continue;
       const parts = await req(d.transaction('chunks').objectStore('chunks').index('sid').getAll(IDBKeyRange.only(se.sid)));
-      if (se.saved || !parts.length) { await dbDelete(se.sid); continue; }
+      if (!parts.length) { await dbDelete(se.sid); continue; }
       parts.sort((a, b) => a.n - b.n);
-      showSave(new Blob(parts.map(x => x.data), { type: se.type }), se.name, se.sid, '前回の録画が残っていました（落ちる前まで）。保存してください。');
-      return;
+      const blob = new Blob(parts.map(x => x.data), { type: se.type });
+      Object.assign(se, { done: true, dur: 0, size: blob.size, thumb: await makeThumb(blob), saved: false });
+      await dbPut('sessions', se);
+      found++;
     }
-  } catch(e){ console.error('recover', e); }
+    if (found) showToast('前回の途中までの録画をフォルダに入れました');
+  } catch(e){}
+  await loadList();
 }
 
 // ---- 録画 ----
@@ -422,7 +472,7 @@ function startRec() {
   rec.onstop = save;
   rec.start(1000);
   document.body.classList.add('rec');
-  qual.disabled = timerBtn.disabled = true;
+  qual.disabled = timerBtn.disabled = $('folderBtn').disabled = true;
   hintText.textContent = 'タップで停止';
   showTimerInfo();
   keepAwake();
@@ -436,13 +486,14 @@ function tick() {
   label.textContent = lim ? `REC ${mmss(s)} / ${mmss(lim)}` : `REC ${mmss(s)}`;
   $('dimTime').textContent = label.textContent;
   showLeft();
-  if (lim && s >= lim) { stopRec(true); showToast(apple ? '時間になったので止めました' : '時間になったので保存しました ✓'); return; }
-  if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(true); showToast(apple ? '容量がいっぱいなので止めました' : '容量がいっぱいなので保存しました ✓'); }
+  if (lim && s >= lim) { stopRec(true); showToast('時間になったので止めました'); return; }
+  if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(true); showToast('容量がいっぱいなので止めました'); }
 }
 
 let autoSave = false;
 function stopRec(auto = false) {
-  autoSave = auto; // タイマー・容量で止まったときは確認なしでファイルに保存
+  autoSave = auto; // タイマー・容量で止まったとき（Androidはファイルにも自動保存）
+  stopAt = Date.now();
   clearInterval(timer);
   if (isRec()) rec.stop();
   drawStop = setTimeout(() => drawing = false, 500); // 最後のコマまで描いてから止める
@@ -450,7 +501,7 @@ function stopRec(auto = false) {
   dim.classList.remove('show');
   label.textContent = '待機中';
   hintText.textContent = '画面をタップで録画開始';
-  qual.disabled = timerBtn.disabled = false;
+  qual.disabled = timerBtn.disabled = $('folderBtn').disabled = false;
   showTimerInfo();
   buzz([60, 80, 60]);
 }
@@ -471,93 +522,241 @@ function showCount(n) { $('countNum').textContent = n >= 60 ? mmss(n) : n; $('co
 function cancelCountdown() { clearInterval(cdTimer); cdTimer = null; count.classList.remove('show'); }
 count.addEventListener('click', () => { cancelCountdown(); showToast('キャンセルしました'); });
 
-// ---- 撮影後：その場で確認して保存 ----
+// ---- 撮影後：自動でフォルダに入れる ----
 function fileName(d) {
   return `RECタッチ_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
 }
-function save() {
+let stopAt = 0;
+async function save() {
   const id = sid; sid = 0;
+  const auto = autoSave; autoSave = false;
   if (!chunks.length) { showToast('録画できませんでした'); dbDelete(id); return; }
-  const blob = new Blob(chunks, { type: rec.mimeType || mime || 'video/webm' });
+  const type = rec.mimeType || mime || 'video/webm';
+  const blob = new Blob(chunks, { type });
+  const name = fileName(new Date(id));
   recBytes = 0;
-  if (autoSave && !apple) {
-    // Android・PC：確認なしでそのままファイルに保存
-    autoSave = false;
-    setLast(blob, fileName(new Date(t0)), id);
-    download(true);
-    return;
+  const file = new File([blob], name, { type });
+  cache.set(id, file);
+  const thumb = await makeThumb(blob);
+  await chain; // 最後のかけらまで書き終わってから「完成」にする
+  const se = { sid: id, type, name, done: true, dur: Math.max(1, Math.round((stopAt - id) / 1000)), size: blob.size, thumb, saved: false };
+  if (auto && !apple) {
+    // Android・PC：タイマー・容量で止まったときはファイルにも自動で保存
+    downloadFile(file);
+    se.saved = true;
   }
-  if (autoSave) {
-    // iPhone：タップしないと保存できない仕組みなので、保存パネルを出して待つ。
-    // 端末の中には残してあるので、このまま閉じても次に開いたとき取り戻せる
-    autoSave = false;
-    showSave(blob, fileName(new Date(t0)), id, '自動で止めました。赤いところをタップして保存してください。');
-    return;
-  }
-  showSave(blob, fileName(new Date(t0)), id, '');
+  await dbPut('sessions', se);
+  await loadList();
+  showToast(se.saved ? 'フォルダとファイルに保存しました ✓' : 'フォルダに入れました ✓');
+  checkFree();
 }
-function setLast(blob, name, id) {
-  lastBlob = blob; lastName = name; lastSid = id;
+
+// 動画の最初のコマから小さな画像を作る（フォルダの一覧用）
+function makeThumb(blob) {
+  return new Promise(res => {
+    const url = URL.createObjectURL(blob), el = document.createElement('video');
+    let fin = false;
+    const end = data => { if (fin) return; fin = true; URL.revokeObjectURL(url); el.removeAttribute('src'); el.load(); res(data); };
+    el.muted = true; el.playsInline = true; el.preload = 'auto';
+    el.addEventListener('loadeddata', () => {
+      try {
+        const w = 240, h = Math.round(w * (el.videoHeight || 3) / (el.videoWidth || 4));
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        c.getContext('2d').drawImage(el, 0, 0, w, h);
+        end(c.toDataURL('image/jpeg', 0.7));
+      } catch(e) { end(''); }
+    });
+    el.addEventListener('error', () => end(''));
+    setTimeout(() => end(''), 4000);
+    el.src = url;
+    el.play().catch(()=>{});
+  });
+}
+
+// ---- フォルダ（サイトの中に動画をためておく） ----
+let vids = [], cur = null, selecting = false;
+const cache = new Map(), selected = new Set();
+const gal = $('gal');
+
+async function loadList() {
+  try {
+    const d = await db();
+    const ss = await req(d.transaction('sessions').objectStore('sessions').getAll());
+    vids = ss.filter(x => x.done).sort((a, b) => b.sid - a.sid);
+  } catch(e) { vids = []; }
+  const unsaved = vids.filter(x => !x.saved).length;
+  $('folderCount').textContent = unsaved || '';
+  $('folderCount').hidden = !unsaved;
+  $('folderImg').src = (vids[0] && vids[0].thumb) || '';
+  $('folderImg').hidden = !(vids[0] && vids[0].thumb);
+  if (gal.classList.contains('show')) renderGal();
+}
+
+async function getFile(se) {
+  if (cache.has(se.sid)) return cache.get(se.sid);
+  const d = await db();
+  const parts = await req(d.transaction('chunks').objectStore('chunks').index('sid').getAll(IDBKeyRange.only(se.sid)));
+  parts.sort((a, b) => a.n - b.n);
+  const f = new File(parts.map(x => x.data), se.name, { type: se.type });
+  cache.set(se.sid, f);
+  return f;
+}
+
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const WD = '日月火水木金土';
+function dayLabel(t) {
+  const d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  const base = `${d.getMonth() + 1}月${d.getDate()}日（${WD[d.getDay()]}）`;
+  return diff === 0 ? `今日・${base}` : diff === 1 ? `昨日・${base}` : (d.getFullYear() === today.getFullYear() ? base : `${d.getFullYear()}年${base}`);
+}
+const hm = t => { const d = new Date(t); return `${d.getHours()}:${pad(d.getMinutes())}`; };
+const mb = b => b >= 1e9 ? `${(b / 1e9).toFixed(1)}GB` : `${Math.max(1, Math.round(b / 1e6))}MB`;
+
+function renderGal() {
+  const unsaved = vids.filter(x => !x.saved).length, total = vids.reduce((s, x) => s + (x.size || 0), 0);
+  $('galSum').textContent = vids.length ? `${vids.length}本・${mb(total)}${unsaved ? `（まだ保存していない ${unsaved}本）` : '（全部保存済み）'}` : '';
+  $('galSelect').textContent = selecting ? 'やめる' : '選択';
+  $('galSelect').hidden = !vids.length;
+  gal.classList.toggle('selecting', selecting);
+  if (!vids.length) { $('galBody').innerHTML = '<p class="empty">まだ動画がありません。<br>撮った動画は自動でここに入ります。</p>'; updateBar(); return; }
+  const groups = [];
+  for (const x of vids) {
+    const k = dayLabel(x.sid);
+    if (!groups.length || groups[groups.length - 1].k !== k) groups.push({ k, items: [] });
+    groups[groups.length - 1].items.push(x);
+  }
+  $('galBody').innerHTML = groups.map(g => `<h2>${esc(g.k)}</h2><div class="grid">${g.items.map(x => `
+    <button class="it${selected.has(x.sid) ? ' sel' : ''}" data-id="${x.sid}" aria-label="${esc(hm(x.sid))}の動画">
+      ${x.thumb ? `<img src="${esc(x.thumb)}" alt="">` : '<span class="noimg">▶</span>'}
+      <span class="tm">${esc(hm(x.sid))}</span>
+      <span class="dur">${x.dur ? esc(mmss(x.dur)) : '途中まで'}</span>
+      ${x.saved ? '<span class="ok">✓ 保存済み</span>' : ''}
+      <span class="chk"></span>
+    </button>`).join('')}</div>`).join('');
+  updateBar();
+}
+function updateBar() {
+  const n = selected.size;
+  $('galSave').textContent = `写真に保存（${n}）`;
+  $('galDel').textContent = $('galDel').dataset.sure ? `本当に消す（${n}）` : `削除（${n}）`;
+  $('galSave').disabled = $('galDel').disabled = !n;
+  $('galAll').textContent = n && n === vids.length ? '全部はずす' : '全部選ぶ';
+}
+
+function openGal() { selecting = false; selected.clear(); delete $('galDel').dataset.sure; gal.classList.add('show'); renderGal(); }
+function closeGal() { gal.classList.remove('show'); selected.clear(); cache.clear(); }
+$('folderBtn').addEventListener('click', () => { if (!isRec()) openGal(); });
+$('galClose').addEventListener('click', closeGal);
+$('galSelect').addEventListener('click', () => { selecting = !selecting; selected.clear(); delete $('galDel').dataset.sure; renderGal(); });
+$('galBody').addEventListener('click', e => {
+  const b = e.target.closest('.it'); if (!b) return;
+  const se = vids.find(x => x.sid === +b.dataset.id); if (!se) return;
+  if (selecting) {
+    if (selected.has(se.sid)) selected.delete(se.sid); else { selected.add(se.sid); getFile(se).catch(()=>{}); } // 先に読み込んでおく（iPhoneはタップしてすぐ共有しないといけない）
+    delete $('galDel').dataset.sure;
+    b.classList.toggle('sel', selected.has(se.sid));
+    updateBar();
+  } else openView(se);
+});
+$('galAll').addEventListener('click', () => {
+  if (selected.size === vids.length) selected.clear();
+  else for (const x of vids) { selected.add(x.sid); getFile(x).catch(()=>{}); }
+  delete $('galDel').dataset.sure;
+  renderGal();
+});
+
+// 保存済みにする
+async function markSaved(ids) {
+  for (const id of ids) { const se = vids.find(x => x.sid === id); if (se && !se.saved) { se.saved = true; await dbPut('sessions', se); } }
+  await loadList();
+}
+function canShareFiles(files) { try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files })); } catch(e) { return false; } }
+function downloadFile(f) {
+  const url = URL.createObjectURL(f), a = document.createElement('a');
+  a.href = url; a.download = f.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// まとめて写真に保存
+$('galSave').addEventListener('click', async () => {
+  const ids = [...selected];
+  const files = ids.map(id => cache.get(id));
+  if (files.some(f => !f)) { showToast('準備中です。もう一度押してください'); for (const id of ids) { const se = vids.find(x => x.sid === id); if (se) getFile(se).catch(()=>{}); } return; }
+  if (canShareFiles(files)) {
+    try { await navigator.share({ files }); await markSaved(ids); showToast(`${ids.length}本を保存しました ✓`); selecting = false; selected.clear(); renderGal(); }
+    catch(err) { showToast(err && err.name === 'AbortError' ? 'キャンセルしました' : '保存できませんでした'); }
+  } else {
+    files.forEach((f, i) => setTimeout(() => downloadFile(f), i * 600));
+    await markSaved(ids); showToast(`${ids.length}本をファイルに保存しました ✓`); selecting = false; selected.clear(); renderGal();
+  }
+});
+// まとめて削除（2回押して確定）
+$('galDel').addEventListener('click', async () => {
+  if (!$('galDel').dataset.sure) { $('galDel').dataset.sure = '1'; updateBar(); return; }
+  delete $('galDel').dataset.sure;
+  const ids = [...selected];
+  for (const id of ids) { await dbDelete(id); cache.delete(id); }
+  selected.clear(); selecting = false;
+  await loadList(); renderGal(); checkFree();
+  showToast(`${ids.length}本を消しました`);
+});
+
+// ---- 1本ずつ見る・保存する ----
+async function openView(se) {
+  let f;
+  try { f = await getFile(se); } catch(e) { showToast('読み込めませんでした'); return; }
+  cur = se;
   if (lastUrl) URL.revokeObjectURL(lastUrl);
-  lastUrl = URL.createObjectURL(blob);
-}
-function showSave(blob, name, id, msg) {
-  setLast(blob, name, id);
-  lastUrl = URL.createObjectURL(blob);
+  lastUrl = URL.createObjectURL(f);
   preview.src = lastUrl;
-  let canShare = false;
-  try { canShare = !!(navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] })); } catch(e){}
-  $('savePhoto').style.display = canShare ? '' : 'none';
-  $('saveMsg').textContent = msg || (canShare ? '撮れました。確認して「写真に保存」を押してください。' : '撮れました。確認して保存してください。');
-  delete saveBox.dataset.sure;
+  const share = canShareFiles([f]);
+  $('savePhoto').style.display = share ? '' : 'none';
+  $('saveMsg').textContent = `${dayLabel(se.sid)} ${hm(se.sid)}・${se.dur ? mmss(se.dur) : '途中まで'}・${mb(se.size || f.size)}${se.saved ? '・✓ 保存済み' : ''}`;
+  delete $('saveDel').dataset.sure;
+  $('saveDel').textContent = 'フォルダから消す';
   saveBox.classList.add('show');
   preview.play().catch(()=>{});
 }
-
-// saved=true：保存できたので、端末に残した分を消す
-function closeSave(saved = true) {
-  if (saved) dbDelete(lastSid);
-  lastSid = 0;
+function closeView() {
   saveBox.classList.remove('show');
   preview.pause(); preview.removeAttribute('src'); preview.load();
   if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; }
-  lastBlob = null;
-  setTimeout(checkFree, 1500);
+  cur = null;
 }
-
-function download(auto = false) {
-  if (!lastBlob) return;
-  if (auto !== true) auto = false;
-  const a = document.createElement('a');
-  a.href = lastUrl; a.download = lastName;
-  document.body.appendChild(a); a.click(); a.remove();
-  if (!auto) showToast('ファイルに保存しました ✓');
-  const keep = lastUrl; lastUrl = null; // ダウンロードが終わるまで消さない
-  setTimeout(() => URL.revokeObjectURL(keep), 60000);
-  closeSave();
-}
-
 $('savePhoto').addEventListener('click', async () => {
-  if (!lastBlob) return;
+  if (!cur) return;
+  const f = cache.get(cur.sid); if (!f) return;
   try {
-    await navigator.share({ files: [new File([lastBlob], lastName, { type: lastBlob.type })] });
-    showToast('保存しました ✓');
-    closeSave();
+    await navigator.share({ files: [f] });
+    await markSaved([cur.sid]);
+    showToast('写真に保存しました ✓');
+    closeView();
   } catch(err) {
-    $('saveMsg').textContent = (err && err.name === 'AbortError')
-      ? 'キャンセルしました。もう一度選べます。'
-      : '共有できませんでした。「ファイルに保存」を使ってください。';
+    showToast(err && err.name === 'AbortError' ? 'キャンセルしました' : '共有できませんでした。「ファイルに保存」を使ってください');
   }
 });
-$('saveFile').addEventListener('click', () => download());
+$('saveFile').addEventListener('click', async () => {
+  if (!cur) return;
+  const f = cache.get(cur.sid); if (!f) return;
+  downloadFile(f);
+  await markSaved([cur.sid]);
+  showToast('ファイルに保存しました ✓');
+  closeView();
+});
+$('saveDel').addEventListener('click', async () => {
+  if (!cur) return;
+  if (!$('saveDel').dataset.sure) { $('saveDel').dataset.sure = '1'; $('saveDel').textContent = '本当に消す（もう一度押す）'; return; }
+  const id = cur.sid; closeView();
+  await dbDelete(id); cache.delete(id);
+  await loadList(); checkFree();
+  showToast('消しました');
+});
+$('saveClose').addEventListener('click', closeView);
 // パネルの外（暗いところ）をタップしても写真に保存
 saveBox.addEventListener('click', e => {
   if (e.target === saveBox && $('savePhoto').style.display !== 'none') $('savePhoto').click();
-});
-$('saveClose').addEventListener('click', () => {
-  if (saveBox.dataset.sure) { closeSave(); showToast('保存しませんでした'); return; }
-  saveBox.dataset.sure = '1';
-  $('saveMsg').textContent = '本当に消しますか？もう一度押すと消えます。';
 });
 
 // ---- 操作 ----
@@ -641,6 +840,7 @@ $('startBtn').addEventListener('click', async () => {
     await openCamera();
     $('start').remove();
     keepAwake();
+    try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch(e){} // 端末に勝手に消されにくくする
     recover();
   } catch(err) {
     $('err').textContent = 'カメラを使えませんでした。ブラウザの設定でカメラを許可してください。';
