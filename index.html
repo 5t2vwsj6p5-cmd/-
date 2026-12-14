@@ -118,7 +118,7 @@ body.rec #dimBtn{display:block}
 #myList{display:grid;gap:4px;max-height:30vh;overflow-y:auto;font-size:14px}
 #myList div{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #161616;padding:4px 0}
 #myList button{min-height:36px;padding:0 10px}
-#dimHint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 6px);text-align:center;font-size:12px;color:#333;pointer-events:none}
+#study{transition:opacity .25s}
 
 /* お知らせ */
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center;white-space:nowrap;z-index:30}
@@ -236,7 +236,6 @@ body.rec #dimBtn{display:block}
       <div id="myList"></div>
     </div>
   </div>
-  <p id="dimHint">黒いところを5回タップで戻る</p>
 </div>
 
 <div id="toast"></div>
@@ -887,16 +886,18 @@ $('limitChips').addEventListener('click', e => {
 
 // 画面を暗く（録画は続く）
 $('dimBtn').addEventListener('click', () => { if (isRec()) openDim(); });
-function openDim() { dim.classList.add('show'); if (!quiz) nextQ(); }
+function openDim() { resetFade(); dim.classList.add('show'); if (!quiz) nextQ(); }
 
-// 黒いところを5回続けてタップしたら戻る（クイズのボタンや入力欄は数えない）
+// 黒いところをタップするたびに英単語が薄くなり、5回目で元の画面に戻る
+// （クイズのボタンや入力欄は数えない。2秒タップしないと元の濃さに戻る）
 let taps = 0, tapT = null;
+function resetFade() { taps = 0; $('study').style.opacity = ''; }
 dim.addEventListener('click', e => {
   if (e.target.closest('button, input, #addBox')) return;
   taps++;
-  clearTimeout(tapT); tapT = setTimeout(() => taps = 0, 1500);
-  $('dimHint').textContent = taps >= 2 && taps < 5 ? `あと${5 - taps}回で戻る` : '黒いところを5回タップで戻る';
-  if (taps >= 5) { taps = 0; $('dimHint').textContent = '黒いところを5回タップで戻る'; dim.classList.remove('show'); }
+  clearTimeout(tapT); tapT = setTimeout(resetFade, 2000);
+  if (taps >= 5) { resetFade(); dim.classList.remove('show'); return; }
+  $('study').style.opacity = String(1 - taps * 0.2);
 });
 
 // ---- 英単語 4択クイズ ----
