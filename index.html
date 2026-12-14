@@ -96,9 +96,29 @@ body.rec #dimBtn{display:block}
 /* 画面を暗くする */
 #dim{position:fixed;inset:0;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:20}
 #dim.show{display:flex}
-#dimRec{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:700;color:#8a2020}
-#dimRec i{width:12px;height:12px;border-radius:50%;background:#8a2020;animation:pulse 1s infinite}
-#dim p{font-size:14px;color:#555}
+/* 暗い画面の英単語クイズ（暗めのグレーで、録画の赤い表示は出さない） */
+#dim{overflow-x:hidden;color:#8a8a8a;justify-content:flex-start;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px);overflow-y:auto}
+#study{min-width:0;width:100%;max-width:460px;display:grid;gap:14px;margin:auto 0}
+#lvChips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#lvChips button{min-height:40px;padding:0 12px;border-radius:999px;border:1px solid #2a2a2a;background:#000;color:#666;font-size:14px}
+#lvChips button.on{border-color:#555;color:#9a9a9a;font-weight:700}
+#qStat{text-align:center;font-size:13px;color:#555}
+#qWord{text-align:center;font-size:40px;font-weight:700;color:#9a9a9a;letter-spacing:.02em;padding:18px 0 6px;overflow-wrap:anywhere}
+#qChoices{display:grid;gap:10px}
+#qChoices button{min-height:56px;padding:8px 14px;border-radius:14px;border:1px solid #2a2a2a;background:#0a0a0a;color:#8a8a8a;font-size:17px;text-align:left}
+#qChoices button.right{border-color:#2f5a3a;color:#7fb08c;background:#0b140e}
+#qChoices button.wrong{border-color:#5a2f2f;color:#b07f7f;background:#140b0b}
+#qNote{text-align:center;font-size:14px;min-height:20px;color:#666}
+#addOpen{justify-self:center;min-height:44px;padding:0 16px;border-radius:999px;border:1px solid #2a2a2a;background:#000;color:#666;font-size:14px}
+#addBox{display:grid;gap:8px;border:1px solid #222;border-radius:14px;padding:12px}
+#addBox[hidden]{display:none}
+#addBox input{flex:1;min-width:0;width:100%;height:46px;border-radius:10px;border:1px solid #333;background:#050505;color:#9a9a9a;font-size:16px;padding:0 12px}
+#addBox .r{display:flex;gap:8px}
+#addBox button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #333;background:#111;color:#9a9a9a;font-size:15px}
+#myList{display:grid;gap:4px;max-height:30vh;overflow-y:auto;font-size:14px}
+#myList div{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #161616;padding:4px 0}
+#myList button{min-height:36px;padding:0 10px}
+#dimHint{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 6px);text-align:center;font-size:12px;color:#333;pointer-events:none}
 
 /* お知らせ */
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);padding:14px 22px;border-radius:14px;background:rgba(0,0,0,.8);font-size:17px;opacity:0;transition:.2s;pointer-events:none;text-align:center;white-space:nowrap;z-index:30}
@@ -202,7 +222,22 @@ body.rec #dimBtn{display:block}
 
 <div id="count"><div id="countNum">3</div><p>タップでキャンセル</p></div>
 
-<div id="dim"><div id="dimRec"><i></i><span id="dimTime">REC 00:00</span></div><p>録画中です。タップで元の画面に戻ります</p></div>
+<div id="dim">
+  <div id="study">
+    <div id="lvChips"></div>
+    <p id="qStat"></p>
+    <div id="qWord"></div>
+    <div id="qChoices"></div>
+    <p id="qNote"></p>
+    <button id="addOpen">＋ 自分の単語</button>
+    <div id="addBox" hidden>
+      <div class="r"><input id="addEn" placeholder="英単語" autocomplete="off" autocapitalize="off" aria-label="英単語"><input id="addJa" placeholder="意味" autocomplete="off" aria-label="意味"></div>
+      <div class="r"><button id="addBtn">追加</button><button id="addClose">閉じる</button></div>
+      <div id="myList"></div>
+    </div>
+  </div>
+  <p id="dimHint">黒いところを5回タップで戻る</p>
+</div>
 
 <div id="toast"></div>
 
@@ -231,6 +266,7 @@ body.rec #dimBtn{display:block}
   <p id="addHome">ホーム画面に追加すると、アプリのように全画面で使えます（共有ボタン →「ホーム画面に追加」）</p>
 </div>
 
+<script src="words.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -496,7 +532,6 @@ function startRec() {
 function tick() {
   const s = Math.floor((Date.now() - t0) / 1000), lim = limit;
   label.textContent = lim ? `REC ${mmss(s)} / ${mmss(lim)}` : `REC ${mmss(s)}`;
-  $('dimTime').textContent = label.textContent;
   showLeft();
   if (lim && s >= lim) { stopRec(true); showToast('時間になったので止めました'); return; }
   if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(true); showToast('容量がいっぱいなので止めました'); }
@@ -526,7 +561,7 @@ function countdown(sec) {
   buzz(30);
   cdTimer = setInterval(() => {
     n--;
-    if (n <= 0) { cancelCountdown(); startRec(); dim.classList.add('show'); return; } // タイマーで始まったらすぐ暗くする
+    if (n <= 0) { cancelCountdown(); startRec(); openDim(); return; } // タイマーで始まったらすぐ暗くする
     showCount(n); buzz(30);
   }, 1000);
 }
@@ -851,8 +886,113 @@ $('limitChips').addEventListener('click', e => {
 });
 
 // 画面を暗く（録画は続く）
-$('dimBtn').addEventListener('click', () => { if (isRec()) dim.classList.add('show'); });
-dim.addEventListener('click', () => dim.classList.remove('show'));
+$('dimBtn').addEventListener('click', () => { if (isRec()) openDim(); });
+function openDim() { dim.classList.add('show'); if (!quiz) nextQ(); }
+
+// 黒いところを5回続けてタップしたら戻る（クイズのボタンや入力欄は数えない）
+let taps = 0, tapT = null;
+dim.addEventListener('click', e => {
+  if (e.target.closest('button, input, #addBox')) return;
+  taps++;
+  clearTimeout(tapT); tapT = setTimeout(() => taps = 0, 1500);
+  $('dimHint').textContent = taps >= 2 && taps < 5 ? `あと${5 - taps}回で戻る` : '黒いところを5回タップで戻る';
+  if (taps >= 5) { taps = 0; $('dimHint').textContent = '黒いところを5回タップで戻る'; dim.classList.remove('show'); }
+});
+
+// ---- 英単語 4択クイズ ----
+const parse = t => t.split(';').map(x => x.split('|')).filter(x => x[0] && x[1]).map(([en, ja]) => ({ en: en.trim(), ja: ja.trim() }));
+const LEVELS = {};
+for (const k in (window.WORDS || {})) LEVELS[k] = parse(window.WORDS[k]);
+const MY = '自分の単語';
+let myWords = [];
+try { myWords = JSON.parse(localStorage.getItem('rectouch-mywords') || '[]').filter(x => x && x.en && x.ja); } catch(e){}
+let stats = {};
+try { stats = JSON.parse(localStorage.getItem('rectouch-wstats') || '{}') || {}; } catch(e){}
+let lv = '';
+try { lv = localStorage.getItem('rectouch-level') || ''; } catch(e){}
+const levelNames = () => [...Object.keys(LEVELS), MY];
+if (!levelNames().includes(lv)) lv = Object.keys(LEVELS)[0] || MY;
+const listOf = k => k === MY ? myWords : (LEVELS[k] || []);
+let quiz = null, score = { ok: 0, all: 0 }, busyQ = false;
+
+function drawLevels() {
+  $('lvChips').innerHTML = levelNames().map(k => `<button data-k="${esc(k)}" class="${k === lv ? 'on' : ''}">${esc(k.replace('英検', ''))}${k === MY ? `（${myWords.length}）` : ''}</button>`).join('');
+}
+// 間違えた単語ほど出やすく、覚えた単語は出にくく
+function pickWord(list) {
+  const w = list.map(x => { const st = stats[x.en] || [0, 0]; return (st[1] + 1) / (st[0] + 1); });
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < list.length; i++) { r -= w[i]; if (r <= 0) return list[i]; }
+  return list[list.length - 1];
+}
+function nextQ() {
+  drawLevels();
+  const list = listOf(lv);
+  $('qStat').textContent = score.all ? `正解 ${score.ok} / ${score.all}` : `${lv}・${list.length}語`;
+  $('qNote').textContent = '';
+  if (!list.length) {
+    quiz = null;
+    $('qWord').textContent = '';
+    $('qChoices').innerHTML = '';
+    $('qNote').textContent = '「＋ 自分の単語」から単語を追加してください';
+    return;
+  }
+  let w = pickWord(list);
+  if (quiz && list.length > 1 && w.en === quiz.en) w = pickWord(list); // 同じ単語が続かないように
+  // まちがいの選択肢：同じレベルから、意味がかぶらないもの。足りなければほかのレベルから
+  const shuf = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(x => x[1]);
+  const pool = [...shuf(list), ...shuf(Object.values(LEVELS).flat())].filter(x => x.ja !== w.ja);
+  const opts = [];
+  for (const x of pool) { if (opts.length >= 3) break; if (!opts.some(o => o.ja === x.ja)) opts.push(x); }
+  const choices = [...opts.map(x => x.ja), w.ja].sort(() => Math.random() - .5);
+  quiz = { en: w.en, ja: w.ja };
+  $('qWord').textContent = w.en;
+  $('qChoices').innerHTML = choices.map(c => `<button>${esc(c)}</button>`).join('');
+  busyQ = false;
+}
+$('qChoices').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !quiz || busyQ) return;
+  busyQ = true;
+  const ok = b.textContent === quiz.ja;
+  const st = stats[quiz.en] || [0, 0];
+  st[ok ? 0 : 1]++; stats[quiz.en] = st;
+  try { localStorage.setItem('rectouch-wstats', JSON.stringify(stats)); } catch(err){}
+  score.all++; if (ok) score.ok++;
+  for (const x of $('qChoices').children) if (x.textContent === quiz.ja) x.classList.add('right');
+  if (!ok) b.classList.add('wrong');
+  $('qNote').textContent = ok ? '正解' : `正解は「${quiz.ja}」`;
+  $('qStat').textContent = `正解 ${score.ok} / ${score.all}`;
+  setTimeout(nextQ, ok ? 700 : 1800);
+});
+$('lvChips').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  lv = b.dataset.k; try { localStorage.setItem('rectouch-level', lv); } catch(err){}
+  score = { ok: 0, all: 0 }; nextQ();
+});
+
+// 自分の単語を追加・削除
+function saveMy() { try { localStorage.setItem('rectouch-mywords', JSON.stringify(myWords)); } catch(e){} }
+function drawMy() {
+  $('myList').innerHTML = myWords.length
+    ? myWords.map((x, i) => `<div><span>${esc(x.en)}：${esc(x.ja)}</span><button data-i="${i}" aria-label="${esc(x.en)}を消す">×</button></div>`).join('')
+    : '<span>まだありません</span>';
+}
+$('addOpen').addEventListener('click', () => { $('addBox').hidden = !$('addBox').hidden; drawMy(); });
+$('addClose').addEventListener('click', () => { $('addBox').hidden = true; });
+$('addBtn').addEventListener('click', () => {
+  const en = $('addEn').value.trim(), ja = $('addJa').value.trim();
+  if (!en || !ja) { $('qNote').textContent = '英単語と意味の両方を入れてください'; return; }
+  myWords.push({ en, ja }); saveMy();
+  $('addEn').value = $('addJa').value = '';
+  $('addEn').focus();
+  drawMy(); drawLevels();
+});
+$('addJa').addEventListener('keydown', e => { if (e.key === 'Enter') $('addBtn').click(); });
+$('myList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  myWords.splice(+b.dataset.i, 1); saveMy(); drawMy(); drawLevels();
+  if (lv === MY) nextQ();
+});
 
 $('startBtn').addEventListener('click', async () => {
   if (!navigator.mediaDevices || !window.MediaRecorder) {
