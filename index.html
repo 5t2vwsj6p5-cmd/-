@@ -1270,7 +1270,7 @@ $('qChoices').addEventListener('click', e => {
   for (const x of $('qChoices').children) if (x.textContent === quiz.ja) x.classList.add('right');
   if (!ok) b.classList.add('wrong');
   $('qNote').textContent = ok ? '正解' : `正解は「${quiz.ja}」`;
-  if (isRec()) switchTo(ok ? 'user' : 'environment'); // 録画中：正解なら前のカメラ、不正解なら後ろのカメラ
+  if (isRec()) switchTo(ok ? 'environment' : 'user'); // 録画中：正解なら前の景色（外カメラ）、不正解なら自分（内カメラ）
   $('qStat').textContent = `正解 ${score.ok} / ${score.all}`;
   setTimeout(nextQ, ok ? 700 : 1800);
 });
