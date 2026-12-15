@@ -870,6 +870,105 @@ async function openView(se) {
   saveBox.classList.add('show');
   preview.play().catch(()=>{});
 }
+// ---- 長い動画のパートを、1本の動画として再生できる形に組み立てる ----
+// MP4（iPhone・iPad）：先頭の「動画の情報」＋このパートの映像。映像の時刻を0から始まるように書き直す
+// WebM（Android・PC）：先頭の「動画の情報」＋このパートの映像
+const tAt = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
+const bytesOf = async (b, a, z) => new DataView(await b.slice(a, Math.min(z, b.size)).arrayBuffer());
+async function boxAt(b, off) {
+  if (off + 8 > b.size) return null;
+  const dv = await bytesOf(b, off, off + 16);
+  let size = dv.getUint32(0); const type = tAt(dv, 4);
+  if (size === 1) { if (dv.byteLength < 16) return null; size = Number(dv.getBigUint64(8)); }
+  else if (size === 0) size = b.size - off;
+  return size >= 8 ? { size, type } : null;
+}
+// 先頭のかけらから「動画の情報」（ftyp＋moov）と時間の単位を取り出す
+async function mp4Head(c0) {
+  let off = 0, ts = 0;
+  for (;;) {
+    const h = await boxAt(c0, off);
+    if (!h || h.type === 'moof' || off + h.size > c0.size) break;
+    if (h.type === 'moov') {
+      const dv = await bytesOf(c0, off, off + h.size);
+      for (let i = 0; i + 24 < dv.byteLength; i++) if (tAt(dv, i) === 'mdhd') { const v = dv.getUint8(i + 4); ts = dv.getUint32(i + 8 + (v ? 16 : 8)); break; }
+    }
+    off += h.size;
+  }
+  return { head: c0.slice(0, off), ts };
+}
+// 指定した位置から、次の「moof＋mdat」のはじまりを探す
+async function findMoof(b, from) {
+  const dv = await bytesOf(b, from, from + 8e6);
+  for (let i = 4; i + 4 <= dv.byteLength; i++) {
+    if (tAt(dv, i) !== 'moof') continue;
+    const at = from + i - 4, h = await boxAt(b, at);
+    if (!h) continue;
+    const nx = await boxAt(b, at + h.size);
+    if (nx && nx.type === 'mdat') return at;
+  }
+  return -1;
+}
+// moofの中の時刻（tfdt）を、このパートの最初が0になるように書き直す
+function fixMoof(dv, base) {
+  let last = 0;
+  for (let o = 8; o + 8 <= dv.byteLength;) {
+    const sz = dv.getUint32(o); if (sz < 8) break;
+    if (tAt(dv, o + 4) === 'traf') {
+      let id = 0;
+      for (let q = o + 8; q + 8 <= o + sz;) {
+        const s2 = dv.getUint32(q), t2 = tAt(dv, q + 4); if (s2 < 8) break;
+        if (t2 === 'tfhd') id = dv.getUint32(q + 12);
+        if (t2 === 'tfdt') {
+          const v = dv.getUint8(q + 8), val = v ? dv.getBigUint64(q + 12) : BigInt(dv.getUint32(q + 12));
+          if (!(id in base)) base[id] = val;
+          const nv = val - base[id] < 0n ? 0n : val - base[id];
+          if (v) dv.setBigUint64(q + 12, nv); else dv.setUint32(q + 12, Number(nv));
+          last = Number(nv);
+        }
+        q += s2;
+      }
+    }
+    o += sz;
+  }
+  return last;
+}
+async function buildPart(se, p) {
+  const first = p.i === 0;
+  const c0 = (await readChunks([p.head]))[0];
+  const own = await readChunks(first ? p.own.slice(1) : p.own);
+  const ownBody = new Blob(first ? [c0, ...own] : own);
+  const ownEnd = ownBody.size;                 // ここまでで始まった映像だけをこのパートに入れる
+  const extra = p.next != null ? await readChunks([p.next]) : [];
+  const body = new Blob([ownBody, ...extra]);
+  if (!/mp4/.test(se.type)) {
+    // WebM：先頭の情報（最初のClusterの手前まで）＋このパートのClusterから
+    const findCluster = async (b, from) => { const dv = await bytesOf(b, from, from + 8e6); for (let i = 0; i + 4 <= dv.byteLength; i++) if (dv.getUint32(i) === 0x1F43B675) return from + i; return -1; };
+    const h = await findCluster(c0, 0);
+    if (h < 0) throw new Error('no header');
+    const st = first ? h : await findCluster(body, 0);
+    if (st < 0) return { blob: new Blob([]), sec: 0 };
+    return { blob: new Blob([c0.slice(0, h), first ? ownBody.slice(st) : ownBody.slice(st)], { type: se.type }), sec: 0 };
+  }
+  const { head, ts } = await mp4Head(c0);
+  let off = await findMoof(body, first ? head.size : 0);
+  if (off < 0) return { blob: new Blob([]), sec: 0 };
+  const out = [head], base = {};
+  let last = 0;
+  while (off < ownEnd) {
+    const m = await boxAt(body, off);
+    if (!m || m.type !== 'moof' || off + m.size > body.size) break;
+    const d = await boxAt(body, off + m.size);
+    if (!d || d.type !== 'mdat' || off + m.size + d.size > body.size) break; // ちぎれた最後の分は入れない
+    const buf = await body.slice(off, off + m.size).arrayBuffer();
+    last = fixMoof(new DataView(buf), base);
+    out.push(new Blob([buf]), body.slice(off + m.size, off + m.size + d.size));
+    off += m.size + d.size;
+  }
+  if (out.length === 1) return { blob: new Blob([]), sec: 0 };
+  return { blob: new Blob(out, { type: se.type }), sec: ts ? last / ts + 1 : 0 };
+}
+
 // ---- 長い動画：パートに分けて保存 ----
 let pieces = [];
 async function openBig(se) {
@@ -878,12 +977,17 @@ async function openBig(se) {
   if (!keys.length) { showToast('中身が見つかりませんでした'); return; }
   cur = se;
   const n = Math.max(1, Math.ceil(se.size / PIECE)), per = Math.ceil(keys.length / n);
-  const secPer = (se.dur || keys.length) / keys.length;
   pieces = [];
   for (let i = 0; i < n; i++) {
     const ks = keys.slice(i * per, (i + 1) * per);
     if (!ks.length) break;
-    pieces.push({ keys: i ? [keys[0], ...ks] : ks, from: Math.round(i * per * secPer), to: Math.round(Math.min(keys.length, (i + 1) * per) * secPer), file: null, saved: (se.savedParts || []).includes(i) });
+    // head：動画の情報が入った先頭のかけら／own：このパートのかけら／next：次のかけら（境目でちぎれた分を補う）
+    pieces.push({ i, head: keys[0], own: ks, next: keys[(i + 1) * per], file: null, sec: 0, saved: (se.savedParts || []).includes(i) });
+  }
+  // 最後に少しだけ余った分は、ひとつ前のパートにくっつける
+  if (pieces.length > 1 && pieces[pieces.length - 1].own.length < per / 4) {
+    const last = pieces.pop(), prev = pieces[pieces.length - 1];
+    prev.own = prev.own.concat(last.own); prev.next = undefined;
   }
   saveBox.classList.add('big');
   preview.removeAttribute('src'); preview.load();
@@ -894,7 +998,7 @@ async function openBig(se) {
   saveBox.classList.add('show');
 }
 function drawPieces() {
-  $('pieces').innerHTML = pieces.map((p, i) => `<button data-i="${i}" class="${p.file ? 'ready' : ''}">パート${i + 1}（${mmss(p.from)}〜${mmss(p.to)}）<b>${p.busy ? '準備中…' : p.file ? (canShareFiles([p.file]) ? '写真に保存' : 'ファイルに保存') : '準備'}${p.saved ? '・✓' : ''}</b></button>`).join('');
+  $('pieces').innerHTML = pieces.map((p, i) => `<button data-i="${i}" class="${p.file ? 'ready' : ''}">パート${i + 1}${p.file ? `（${p.sec ? mmss(Math.round(p.sec)) + '・' : ''}${mb(p.file.size)}）` : ''}<b>${p.busy ? '準備中…' : p.file ? (canShareFiles([p.file]) ? '写真に保存' : 'ファイルに保存') : '準備'}${p.saved ? '・✓' : ''}</b></button>`).join('');
 }
 $('pieces').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b || !cur) return;
@@ -904,7 +1008,12 @@ $('pieces').addEventListener('click', async e => {
     // 準備：このパートだけ読み込む（iPhone・iPadは、読み込みが終わってからもう一度押して保存する）
     for (const q of pieces) if (q !== p) q.file = null; // メモリを空けるため、ほかのパートは手放す
     p.busy = true; drawPieces();
-    try { p.file = new File(await readChunks(p.keys), se.name.replace(/(\.\w+)$/, `_part${i + 1}$1`), { type: se.type }); }
+    try {
+      const r = await buildPart(se, p);
+      p.file = new File([r.blob], se.name.replace(/(\.\w+)$/, `_part${i + 1}$1`), { type: se.type });
+      p.sec = r.sec;
+      if (!r.blob.size) { p.file = null; showToast('このパートには映像がありませんでした'); }
+    }
     catch(err) { showToast('読み込めませんでした'); }
     p.busy = false; drawPieces();
     return;
