@@ -20,7 +20,7 @@ button{font-family:inherit;cursor:pointer}
 #stage{position:fixed;inset:0;touch-action:none;overflow:hidden}
 #stage{background:#000}
 #vw{position:absolute;inset:0;overflow:hidden;background:#000}
-#stage video{width:100%;height:100%;object-fit:cover;background:#000;transform-origin:center;display:block}
+#stage video{width:100%;height:100%;object-fit:contain;background:#000;transform-origin:center;display:block}
 
 /* 映像の見せ方：全画面／右下に小さく／消す */
 body.view-small #vw{inset:auto;right:12px;bottom:calc(env(safe-area-inset-bottom) + 196px);width:72px;height:96px;border-radius:10px;border:1px solid rgba(255,255,255,.35)}
@@ -374,15 +374,34 @@ function markChips() {
 }
 
 // ---- カメラ ----
+// 超広角カメラ（0.5x）：あればそのカメラに切り替えて、もっと広い範囲を撮る
+let wideId = '', usingWide = false;
+async function findWide() {
+  try {
+    const ds = await navigator.mediaDevices.enumerateDevices();
+    const w = ds.find(d => d.kind === 'videoinput' && /ultra ?wide|超広角/i.test(d.label) && !/front|前面/i.test(d.label));
+    wideId = w ? w.deviceId : '';
+  } catch(e) { wideId = ''; }
+}
 async function openCamera() {
   if (stream) stream.getTracks().forEach(t => t.stop());
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  const wide = usingWide && wideId && facing === 'environment';
   stream = await navigator.mediaDevices.getUserMedia({
     audio: false, // 音声なし
-    video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    video: wide ? { deviceId: { exact: wideId }, ...size } : { facingMode: { ideal: facing }, ...size }
   });
+  if (!wide) usingWide = false;
   v.srcObject = stream;
   await v.play().catch(()=>{});
+  if (!wideId) await findWide(); // カメラの名前は、使ってよいと許可されたあとでないと分からない
   setupZoom();
+}
+async function setWide(on) {
+  if (isRec()) { showToast('録画中は切り替えできません'); return; }
+  usingWide = on;
+  try { await openCamera(); } catch(e) { usingWide = false; showToast('切り替えできませんでした'); try { await openCamera(); } catch(e2){} }
+  if (on && usingWide) { $('zoomNow').textContent = '0.5x'; $('zoomNow').classList.add('show'); clearTimeout(zoomTimer); zoomTimer = setTimeout(() => $('zoomNow').classList.remove('show'), 700); }
 }
 
 // ---- ズーム ----
@@ -399,7 +418,9 @@ function setupZoom() {
   else { zMin = 1; zMax = 5; }
   zoom = hwZoom ? Math.max(1, zMin) : 1;
   const presets = [0.5, 1, 2, 3, 5].filter(p => p >= zMin && p <= zMax);
-  $('zoom').innerHTML = presets.map(p => `<button data-z="${p}">${p}x</button>`).join('');
+  // カメラ本体で0.5xにできないときは、超広角カメラで0.5xにする
+  const wideBtn = facing === 'environment' && wideId && !presets.includes(0.5);
+  $('zoom').innerHTML = (wideBtn ? '<button data-z="0.5" data-wide="1">0.5x</button>' : '') + presets.map(p => `<button data-z="${p}">${p}x</button>`).join('');
   applyZoom(zoom, false);
 }
 
@@ -411,9 +432,9 @@ function applyZoom(z, flash = true) {
   } else {
     v.style.transform = `${facing === 'user' ? 'scaleX(-1) ' : ''}scale(${zoom})`;
   }
-  for (const b of $('zoom').children) b.classList.toggle('on', Math.abs(+b.dataset.z - zoom) < 0.05);
+  for (const b of $('zoom').children) b.classList.toggle('on', b.dataset.wide ? usingWide : !usingWide && Math.abs(+b.dataset.z - zoom) < 0.05);
   if (flash) {
-    $('zoomNow').textContent = `${zoom.toFixed(1)}x`;
+    $('zoomNow').textContent = `${(usingWide ? zoom / 2 : zoom).toFixed(1)}x`; // 超広角カメラは0.5xから数える
     $('zoomNow').classList.add('show');
     clearTimeout(zoomTimer); zoomTimer = setTimeout(() => $('zoomNow').classList.remove('show'), 700);
   }
@@ -440,7 +461,14 @@ function recordStream() {
 
 $('zoom').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  e.stopPropagation(); applyZoom(+b.dataset.z);
+  e.stopPropagation();
+  if (b.dataset.wide) { if (!usingWide) setWide(true); return; }
+  if (usingWide) { // 超広角から1x以上へ：ふつうのカメラに戻してからズーム
+    const z = +b.dataset.z;
+    setWide(false).then(() => applyZoom(z));
+    return;
+  }
+  applyZoom(+b.dataset.z);
 });
 
 // 2本指でピンチ
