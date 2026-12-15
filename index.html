@@ -84,6 +84,12 @@ body.rec #dimBtn{display:block}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chips button{min-height:44px;padding:0 14px;border-radius:999px;border:1px solid #555;background:#2c2c2e;color:#fff;font-size:15px}
 .chips button.on{background:#ff2d2d;border-color:#ff2d2d;font-weight:700}
+#motionBtn{min-height:48px;border-radius:12px;border:1px solid #555;background:#2c2c2e;color:#fff;font-size:16px;font-weight:700}
+#motionBtn.on{background:#1f7a46;border-color:#1f7a46}
+.tnote{font-size:13px;color:#999;line-height:1.5}
+/* 動きがなくて一時停止しているとき */
+body.rec.still #frame{animation:none;border-color:#777}
+body.rec.still #badge{background:#555}
 #tDone{min-height:48px;border-radius:12px;border:0;background:#3a3a3c;color:#fff;font-size:16px;font-weight:700}
 
 /* カウントダウン */
@@ -225,6 +231,9 @@ body.rec #dimBtn{display:block}
   <h3>自動で止める</h3>
   <div class="chips" id="limitChips"></div>
   <div class="drum" id="lDrum"></div>
+  <h3>止まっている部分</h3>
+  <button id="motionBtn" class="toggle" aria-pressed="false">動きがないときは撮らない：オフ</button>
+  <p class="tnote">オンにすると、動きがないまま10秒たったら録画を一時停止し、動いたらすぐ続きを撮ります</p>
   <button id="tDone">閉じる</button>
 </div>
 
@@ -314,7 +323,7 @@ const ext = mime.includes('mp4') ? 'mp4' : 'webm';
 const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch(e){} };
 const pad = n => String(n).padStart(2,'0');
 const mmss = s => { const h = Math.floor(s/3600), m = Math.floor(s%3600/60), r = s%60; return h ? `${h}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`; };
-const isRec = () => !!rec && rec.state === 'recording';
+const isRec = () => !!rec && (rec.state === 'recording' || rec.state === 'paused');
 const showToast = msg => { toast.textContent = msg; toast.classList.add('show'); clearTimeout(showToast.t); showToast.t = setTimeout(()=>toast.classList.remove('show'), 1800); };
 
 // ---- 撮れる時間 ----
@@ -347,6 +356,7 @@ function showTimerInfo() {
   const parts = [];
   if (delay) parts.push(`${len(delay)}後に開始`);
   if (limit) parts.push(`${len(limit)}で自動停止`);
+  if (motionOn) parts.push('動いたときだけ録画');
   timerBtn.textContent = parts.length ? 'タイマー ●' : 'タイマー';
   tinfo.textContent = parts.join('・');
   tinfo.classList.toggle('on', parts.length > 0 && !isRec());
@@ -503,9 +513,14 @@ const partSize = v => v.sz || (v.data && (v.data.size || v.data.byteLength)) || 
 async function chunkKeys(id) { return req((await db()).transaction('chunks').objectStore('chunks').index('sid').getAllKeys(IDBKeyRange.only(id))); }
 // 指定したかけらだけ読む。2つ目以降のパートには、先頭のかけら（動画の情報が入っている）を付ける
 async function readChunks(keys) {
-  const st = (await db()).transaction('chunks').objectStore('chunks');
-  const vals = await Promise.all(keys.map(k => req(st.get(k))));
-  return vals.filter(Boolean).map(v => v.data);
+  // 100個ずつ読んで、すぐBlobにしてから次へ（一度にメモリに載せる量を減らす）
+  const out = [], d = await db();
+  for (let i = 0; i < keys.length; i += 100) {
+    const st = d.transaction('chunks').objectStore('chunks');
+    const vals = await Promise.all(keys.slice(i, i + 100).map(k => req(st.get(k))));
+    for (const v of vals) if (v) out.push(v.data instanceof Blob ? v.data : new Blob([v.data]));
+  }
+  return out;
 }
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 // 前回落ちたときの録画を探して、フォルダに入れる
@@ -535,6 +550,56 @@ async function recover() {
   await loadList();
 }
 
+// ---- 動きがないときは撮らない ----
+// 0.5秒ごとにカメラの映像をとても小さく縮めて前と比べ、変わった点が少なければ「動きなし」
+let motionOn = false;
+try { motionOn = localStorage.getItem('rectouch-motion') === '1'; } catch(e){}
+const STILL_SEC = 10;
+let lastMove = 0, lastSample = 0, prevPx = null, stillNow = false, pausedMs = 0, pausedAt = 0;
+const mc = document.createElement('canvas'); mc.width = 32; mc.height = 24;
+const mx = mc.getContext('2d', { willReadFrequently: true });
+function moved() {
+  if (!v.videoWidth) return true;
+  try {
+    mx.drawImage(v, 0, 0, 32, 24);
+    const d = mx.getImageData(0, 0, 32, 24).data, px = new Uint8Array(32 * 24);
+    for (let i = 0; i < px.length; i++) px[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10;
+    const prev = prevPx; prevPx = px;
+    if (!prev) return true;
+    let changed = 0;
+    for (let i = 0; i < px.length; i++) if (Math.abs(px[i] - prev[i]) > 18) changed++;
+    return changed > px.length * 0.01; // 1%以上の点が変わったら「動きあり」
+  } catch(e) { return true; }
+}
+function checkMotion() {
+  if (!motionOn || !isRec() && !stillNow) return;
+  const now = Date.now();
+  if (now - lastSample < 500) return;
+  lastSample = now;
+  if (moved()) {
+    lastMove = now;
+    if (stillNow && rec && rec.state === 'paused') {
+      rec.resume(); stillNow = false; pausedMs += now - pausedAt;
+      document.body.classList.remove('still'); buzz(40);
+    }
+  } else if (!stillNow && now - lastMove > STILL_SEC * 1000 && isRec()) {
+    rec.pause(); stillNow = true; pausedAt = now;
+    document.body.classList.add('still');
+  }
+}
+function resetMotion() { lastMove = Date.now(); prevPx = null; stillNow = false; pausedMs = 0; pausedAt = 0; document.body.classList.remove('still'); }
+function drawMotionBtn() {
+  $('motionBtn').textContent = `動きがないときは撮らない：${motionOn ? 'オン' : 'オフ'}`;
+  $('motionBtn').classList.toggle('on', motionOn);
+  $('motionBtn').setAttribute('aria-pressed', motionOn);
+}
+$('motionBtn').addEventListener('click', () => {
+  motionOn = !motionOn;
+  try { localStorage.setItem('rectouch-motion', motionOn ? '1' : '0'); } catch(e){}
+  drawMotionBtn(); showTimerInfo();
+});
+drawMotionBtn();
+
 // ---- 録画 ----
 function startRec() {
   chunks = []; recBytes = 0;
@@ -547,6 +612,7 @@ function startRec() {
   rec.ondataavailable = e => { if (e.data && e.data.size) { if (chunks.length < 3 || recBytes < BIG) chunks.push(e.data); recBytes += e.data.size; saveChunk(sid, e.data); } };
   rec.onstop = save;
   rec.start(1000);
+  resetMotion();
   document.body.classList.add('rec');
   qual.disabled = timerBtn.disabled = $('folderBtn').disabled = true;
   hintText.textContent = 'タップで停止';
@@ -559,7 +625,8 @@ function startRec() {
 
 function tick() {
   const s = Math.floor((Date.now() - t0) / 1000), lim = limit;
-  label.textContent = lim ? `REC ${mmss(s)} / ${mmss(lim)}` : `REC ${mmss(s)}`;
+  checkMotion();
+  label.textContent = (lim ? `REC ${mmss(s)} / ${mmss(lim)}` : `REC ${mmss(s)}`) + (stillNow ? '（動きなし・停止中）' : '');
   showLeft();
   if (lim && s >= lim) { stopRec(true); showToast('時間になったので止めました'); return; }
   if (freeBytes != null && freeBytes - recBytes < QUALS[q].bps / 8 * 3) { stopRec(true); showToast('容量がいっぱいなので止めました'); }
@@ -569,6 +636,9 @@ let autoSave = false;
 function stopRec(auto = false) {
   autoSave = auto; // タイマー・容量で止まったとき（Androidはファイルにも自動保存）
   stopAt = Date.now();
+  if (stillNow) pausedMs += stopAt - pausedAt;
+  recPaused = pausedMs;
+  resetMotion();
   clearInterval(timer);
   if (isRec()) rec.stop();
   drawStop = setTimeout(() => drawing = false, 500); // 最後のコマまで描いてから止める
@@ -601,7 +671,7 @@ count.addEventListener('click', () => { cancelCountdown(); showToast('キャン�
 function fileName(d) {
   return `RECタッチ_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
 }
-let stopAt = 0;
+let stopAt = 0, recPaused = 0;
 async function save() {
   const id = sid; sid = 0;
   const auto = autoSave; autoSave = false;
@@ -617,7 +687,7 @@ async function save() {
   const thumb = await makeThumb(new Blob(chunks.slice(0, 3), { type }));
   chunks = [];
   await chain; // 最後のかけらまで書き終わってから「完成」にする
-  const se = { sid: id, type, name, done: true, dur: Math.max(1, Math.round((stopAt - id) / 1000)), size, thumb, saved: false };
+  const se = { sid: id, type, name, done: true, dur: Math.max(1, Math.round((stopAt - id - recPaused) / 1000)), size, thumb, saved: false };
   if (auto && !apple && file) {
     // Android・PC：タイマー・容量で止まったときはファイルにも自動で保存
     downloadFile(file);
@@ -670,7 +740,7 @@ async function loadList() {
   if (gal.classList.contains('show')) renderGal();
 }
 
-const BIG = 700e6, PIECE = 500e6; // 700MB以上はパートに分ける（1パート約500MB）
+const BIG = 400e6, PIECE = 200e6; // 400MB以上はパートに分ける（1パート約200MB。大きいとiPadで読み込めない）
 const isBig = se => (se.size || 0) >= BIG;
 async function getFile(se) {
   if (cache.has(se.sid)) return cache.get(se.sid);
