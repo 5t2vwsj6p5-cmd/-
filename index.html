@@ -65,7 +65,6 @@ body.rec #hint span{background:rgba(255,45,45,.85)}
 #bar .sp{flex:1}
 #flip{width:56px;padding:0!important;font-size:24px!important;display:grid;place-items:center}
 #dimBtn{display:none}
-body.rec #flip{display:none}
 body.rec #dimBtn{display:block}
 
 /* タイマー設定 */
@@ -398,10 +397,25 @@ async function openCamera() {
   setupZoom();
 }
 async function setWide(on) {
-  if (isRec()) { showToast('録画中は切り替えできません'); return; }
   usingWide = on;
   try { await openCamera(); } catch(e) { usingWide = false; showToast('切り替えできませんでした'); try { await openCamera(); } catch(e2){} }
   if (on && usingWide) { $('zoomNow').textContent = '0.5x'; $('zoomNow').classList.add('show'); clearTimeout(zoomTimer); zoomTimer = setTimeout(() => $('zoomNow').classList.remove('show'), 700); }
+}
+
+// ---- 前と後ろのカメラの切り替え（録画中でもOK） ----
+let switching = false, wantFacing = null;
+async function switchTo(f) {
+  wantFacing = f;
+  if (switching) return; // 切り替え中は、終わってから最後に頼まれた向きにする
+  while (wantFacing && wantFacing !== facing) {
+    switching = true;
+    const prev = facing;
+    facing = wantFacing; usingWide = false;
+    try { await openCamera(); prevPx = null; }
+    catch(err) { facing = prev; showToast('切り替えできませんでした'); try { await openCamera(); } catch(e2){} break; }
+    finally { switching = false; }
+  }
+  wantFacing = null;
 }
 
 // ---- ズーム ----
@@ -441,18 +455,21 @@ function applyZoom(z, flash = true) {
 }
 
 // 画面拡大の端末は、切り取った映像をcanvasに描いてそれを録画する
+// 録画は、カメラの映像をいったんcanvasに描いて、それを撮る。
+// こうすると録画したまま前と後ろのカメラを切り替えても、1本の動画のまま続く
 function drawLoop() {
   if (!drawing) return;
-  const w = v.videoWidth, h = v.videoHeight;
-  if (w && h) {
-    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    const sw = w / zoom, sh = h / zoom;
-    cx.drawImage(v, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, w, h);
+  const vw = v.videoWidth, vh = v.videoHeight, W = cv.width, H = cv.height;
+  if (vw && vh && !switching) {
+    const z = hwZoom ? 1 : zoom; // カメラ本体でズームできないときは、真ん中を切り取って拡大
+    const sw = vw / z, sh = vh / z, k = Math.min(W / sw, H / sh), dw = sw * k, dh = sh * k;
+    if (Math.abs(dw - W) > 1 || Math.abs(dh - H) > 1) { cx.fillStyle = '#000'; cx.fillRect(0, 0, W, H); } // 向きや大きさが違うカメラは黒い帯を付けて収める
+    cx.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, (W - dw) / 2, (H - dh) / 2, dw, dh);
   }
   requestAnimationFrame(drawLoop);
 }
 function recordStream() {
-  if (hwZoom || !cv.captureStream) return stream;
+  if (!cv.captureStream) return stream;
   cv.width = v.videoWidth || 1280; cv.height = v.videoHeight || 720;
   clearTimeout(drawStop);
   if (!drawing) { drawing = true; drawLoop(); }
@@ -1121,11 +1138,7 @@ $('stage').addEventListener('click', () => {
   else startRec();
 });
 
-flip.addEventListener('click', async () => {
-  if (isRec()) return;
-  facing = facing === 'environment' ? 'user' : 'environment';
-  try { await openCamera(); } catch(err) { showToast('切り替えできませんでした'); }
-});
+flip.addEventListener('click', () => switchTo(facing === 'environment' ? 'user' : 'environment'));
 
 qual.addEventListener('click', () => {
   if (isRec()) return;
@@ -1257,6 +1270,7 @@ $('qChoices').addEventListener('click', e => {
   for (const x of $('qChoices').children) if (x.textContent === quiz.ja) x.classList.add('right');
   if (!ok) b.classList.add('wrong');
   $('qNote').textContent = ok ? '正解' : `正解は「${quiz.ja}」`;
+  if (isRec()) switchTo(ok ? 'user' : 'environment'); // 録画中：正解なら前のカメラ、不正解なら後ろのカメラ
   $('qStat').textContent = `正解 ${score.ok} / ${score.all}`;
   setTimeout(nextQ, ok ? 700 : 1800);
 });
