@@ -140,7 +140,8 @@ body.rec #dimBtn{display:block}
 #galSum{padding:0 16px 8px;font-size:14px;color:#aaa}
 #galBody{flex:1;overflow-y:auto;padding:0 12px 24px}
 #galBody h2{font-size:16px;margin:16px 4px 8px;color:#ddd}
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:4px}
+@media (min-width:600px){.grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
 .it{position:relative;aspect-ratio:3/4;border:0;padding:0;background:#222;border-radius:8px;overflow:hidden;color:#fff}
 .it img{width:100%;height:100%;object-fit:cover;display:block}
 .it .noimg{display:grid;place-items:center;height:100%;font-size:28px;color:#666}
@@ -163,6 +164,13 @@ body.rec #dimBtn{display:block}
 #saveBox{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.7);padding:16px 16px calc(env(safe-area-inset-bottom) + 16px);z-index:28}
 #saveBox.show{display:flex}
 #savePanel .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#saveMsg{white-space:pre-line}
+#pieces{display:grid;gap:8px}
+#pieces:empty{display:none}
+#pieces button{padding:8px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;font-size:16px!important}
+#pieces button b{white-space:nowrap}
+#pieces button.ready{background:#ff2d2d!important}
+#saveBox.big #savePhoto,#saveBox.big #saveFile,#saveBox.big #preview{display:none!important}
 #saveDel{background:#5a1f1f!important}
 #savePanel{width:100%;max-width:520px;max-height:100%;overflow:auto;background:#1c1c1e;border-radius:20px;padding:16px;display:grid;gap:12px;text-align:center}
 #preview{width:100%;max-height:26vh;border-radius:12px;background:#000;object-fit:contain}
@@ -253,6 +261,7 @@ body.rec #dimBtn{display:block}
     <button id="savePhoto">写真に保存<small>まわりの暗いところをタップしてもOK</small></button>
     <video id="preview" playsinline controls muted></video>
     <button id="saveFile">ファイルに保存</button>
+    <div id="pieces"></div>
     <div class="row2"><button id="saveDel">フォルダから消す</button><button id="saveClose">閉じる</button></div>
   </div>
 </div>
@@ -482,7 +491,21 @@ async function dbDelete(id) {
 let chain = Promise.resolve(), seq = 0;
 function saveChunk(id, blob) {
   const n = seq++;
-  chain = chain.then(async () => { try { await dbPut('chunks', { sid: id, n, data: await blob.arrayBuffer() }); } catch(e){} });
+  chain = chain.then(async () => {
+    if (!noBlob) { try { await dbPutStrict('chunks', { sid: id, n, sz: blob.size, data: blob }); return; } catch(e) { noBlob = true; } }
+    try { await dbPutStrict('chunks', { sid: id, n, sz: blob.size, data: await blob.arrayBuffer() }); } catch(e){}
+  });
+}
+let noBlob = false;
+async function dbPutStrict(store, val) { const tx = (await db()).transaction(store, 'readwrite'); tx.objectStore(store).put(val); await done(tx); }
+const partSize = v => v.sz || (v.data && (v.data.size || v.data.byteLength)) || 0;
+// 1本の動画のかけらの番号（並び順）だけを取る。中身は読まないので軽い
+async function chunkKeys(id) { return req((await db()).transaction('chunks').objectStore('chunks').index('sid').getAllKeys(IDBKeyRange.only(id))); }
+// 指定したかけらだけ読む。2つ目以降のパートには、先頭のかけら（動画の情報が入っている）を付ける
+async function readChunks(keys) {
+  const st = (await db()).transaction('chunks').objectStore('chunks');
+  const vals = await Promise.all(keys.map(k => req(st.get(k))));
+  return vals.filter(Boolean).map(v => v.data);
 }
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 // 前回落ちたときの録画を探して、フォルダに入れる
@@ -493,11 +516,17 @@ async function recover() {
     let found = 0;
     for (const se of ss) {
       if (se.done || se.sid === sid) continue;
-      const parts = await req(d.transaction('chunks').objectStore('chunks').index('sid').getAll(IDBKeyRange.only(se.sid)));
-      if (!parts.length) { await dbDelete(se.sid); continue; }
-      parts.sort((a, b) => a.n - b.n);
-      const blob = new Blob(parts.map(x => x.data), { type: se.type });
-      Object.assign(se, { done: true, dur: 0, size: blob.size, thumb: await makeThumb(blob), saved: false });
+      const keys = await chunkKeys(se.sid);
+      if (!keys.length) { await dbDelete(se.sid); continue; }
+      // 大きさは1つずつ数える（全部まとめて読むとiPadなどでメモリが足りなくなる）
+      let size = 0;
+      await new Promise((res, rej) => {
+        const r = d.transaction('chunks').objectStore('chunks').index('sid').openCursor(IDBKeyRange.only(se.sid));
+        r.onsuccess = () => { const c = r.result; if (!c) return res(); size += partSize(c.value); c.continue(); };
+        r.onerror = () => rej(r.error);
+      });
+      const head = new Blob(await readChunks(keys.slice(0, 3)), { type: se.type });
+      Object.assign(se, { done: true, dur: keys.length, size, thumb: await makeThumb(head), saved: false });
       await dbPut('sessions', se);
       found++;
     }
@@ -515,7 +544,7 @@ function startRec() {
   t0 = Date.now();
   sid = t0; seq = 0;
   dbPut('sessions', { sid, type: rec.mimeType || mime || 'video/webm', name: fileName(new Date(t0)) });
-  rec.ondataavailable = e => { if (e.data && e.data.size) { chunks.push(e.data); recBytes += e.data.size; saveChunk(sid, e.data); } };
+  rec.ondataavailable = e => { if (e.data && e.data.size) { if (chunks.length < 3 || recBytes < BIG) chunks.push(e.data); recBytes += e.data.size; saveChunk(sid, e.data); } };
   rec.onstop = save;
   rec.start(1000);
   document.body.classList.add('rec');
@@ -578,15 +607,18 @@ async function save() {
   const auto = autoSave; autoSave = false;
   if (!chunks.length) { showToast('録画できませんでした'); dbDelete(id); return; }
   const type = rec.mimeType || mime || 'video/webm';
-  const blob = new Blob(chunks, { type });
   const name = fileName(new Date(id));
+  const size = recBytes, big = size >= BIG;
   recBytes = 0;
-  const file = new File([blob], name, { type });
-  cache.set(id, file);
-  const thumb = await makeThumb(blob);
+  // 長い録画は全部をメモリに置かない（パートに分けて保存する）
+  const blob = big ? null : new Blob(chunks, { type });
+  const file = blob ? new File([blob], name, { type }) : null;
+  if (file) cache.set(id, file);
+  const thumb = await makeThumb(new Blob(chunks.slice(0, 3), { type }));
+  chunks = [];
   await chain; // 最後のかけらまで書き終わってから「完成」にする
-  const se = { sid: id, type, name, done: true, dur: Math.max(1, Math.round((stopAt - id) / 1000)), size: blob.size, thumb, saved: false };
-  if (auto && !apple) {
+  const se = { sid: id, type, name, done: true, dur: Math.max(1, Math.round((stopAt - id) / 1000)), size, thumb, saved: false };
+  if (auto && !apple && file) {
     // Android・PC：タイマー・容量で止まったときはファイルにも自動で保存
     downloadFile(file);
     se.saved = true;
@@ -638,12 +670,12 @@ async function loadList() {
   if (gal.classList.contains('show')) renderGal();
 }
 
+const BIG = 700e6, PIECE = 500e6; // 700MB以上はパートに分ける（1パート約500MB）
+const isBig = se => (se.size || 0) >= BIG;
 async function getFile(se) {
   if (cache.has(se.sid)) return cache.get(se.sid);
-  const d = await db();
-  const parts = await req(d.transaction('chunks').objectStore('chunks').index('sid').getAll(IDBKeyRange.only(se.sid)));
-  parts.sort((a, b) => a.n - b.n);
-  const f = new File(parts.map(x => x.data), se.name, { type: se.type });
+  if (isBig(se)) throw new Error('big');
+  const f = new File(await readChunks(await chunkKeys(se.sid)), se.name, { type: se.type });
   cache.set(se.sid, f);
   return f;
 }
@@ -699,7 +731,7 @@ $('galBody').addEventListener('click', e => {
   const b = e.target.closest('.it'); if (!b) return;
   const se = vids.find(x => x.sid === +b.dataset.id); if (!se) return;
   if (selecting) {
-    if (selected.has(se.sid)) selected.delete(se.sid); else { selected.add(se.sid); getFile(se).catch(()=>{}); } // 先に読み込んでおく（iPhoneはタップしてすぐ共有しないといけない）
+    if (selected.has(se.sid)) selected.delete(se.sid); else { selected.add(se.sid); if (!isBig(se)) getFile(se).catch(()=>{}); } // 先に読み込んでおく（iPhoneはタップしてすぐ共有しないといけない）
     delete $('galDel').dataset.sure;
     b.classList.toggle('sel', selected.has(se.sid));
     updateBar();
@@ -707,7 +739,7 @@ $('galBody').addEventListener('click', e => {
 });
 $('galAll').addEventListener('click', () => {
   if (selected.size === vids.length) selected.clear();
-  else for (const x of vids) { selected.add(x.sid); getFile(x).catch(()=>{}); }
+  else for (const x of vids) { selected.add(x.sid); if (!isBig(x)) getFile(x).catch(()=>{}); }
   delete $('galDel').dataset.sure;
   renderGal();
 });
@@ -728,6 +760,7 @@ function downloadFile(f) {
 // まとめて写真に保存
 $('galSave').addEventListener('click', async () => {
   const ids = [...selected];
+  if (ids.some(id => { const se = vids.find(x => x.sid === id); return se && isBig(se); })) { showToast('長い動画は1本ずつ開いて保存してください'); return; }
   const files = ids.map(id => cache.get(id));
   if (files.some(f => !f)) { showToast('準備中です。もう一度押してください'); for (const id of ids) { const se = vids.find(x => x.sid === id); if (se) getFile(se).catch(()=>{}); } return; }
   if (canShareFiles(files)) {
@@ -751,9 +784,11 @@ $('galDel').addEventListener('click', async () => {
 
 // ---- 1本ずつ見る・保存する ----
 async function openView(se) {
+  if (isBig(se)) return openBig(se);
   let f;
   try { f = await getFile(se); } catch(e) { showToast('読み込めませんでした'); return; }
   cur = se;
+  saveBox.classList.remove('big');
   if (lastUrl) URL.revokeObjectURL(lastUrl);
   lastUrl = URL.createObjectURL(f);
   preview.src = lastUrl;
@@ -765,7 +800,60 @@ async function openView(se) {
   saveBox.classList.add('show');
   preview.play().catch(()=>{});
 }
+// ---- 長い動画：パートに分けて保存 ----
+let pieces = [];
+async function openBig(se) {
+  let keys;
+  try { keys = await chunkKeys(se.sid); } catch(e) { showToast('読み込めませんでした'); return; }
+  if (!keys.length) { showToast('中身が見つかりませんでした'); return; }
+  cur = se;
+  const n = Math.max(1, Math.ceil(se.size / PIECE)), per = Math.ceil(keys.length / n);
+  const secPer = (se.dur || keys.length) / keys.length;
+  pieces = [];
+  for (let i = 0; i < n; i++) {
+    const ks = keys.slice(i * per, (i + 1) * per);
+    if (!ks.length) break;
+    pieces.push({ keys: i ? [keys[0], ...ks] : ks, from: Math.round(i * per * secPer), to: Math.round(Math.min(keys.length, (i + 1) * per) * secPer), file: null, saved: (se.savedParts || []).includes(i) });
+  }
+  saveBox.classList.add('big');
+  preview.removeAttribute('src'); preview.load();
+  $('saveMsg').textContent = `${dayLabel(se.sid)} ${hm(se.sid)}・${se.dur ? mmss(se.dur) : '途中まで'}・${mb(se.size)}${se.saved ? '・✓ 保存済み' : ''}\n長い動画なので ${pieces.length}つのパートに分けて保存します。「準備」→「保存」の順に押してください。`;
+  drawPieces();
+  delete $('saveDel').dataset.sure;
+  $('saveDel').textContent = 'フォルダから消す';
+  saveBox.classList.add('show');
+}
+function drawPieces() {
+  $('pieces').innerHTML = pieces.map((p, i) => `<button data-i="${i}" class="${p.file ? 'ready' : ''}">パート${i + 1}（${mmss(p.from)}〜${mmss(p.to)}）<b>${p.busy ? '準備中…' : p.file ? (canShareFiles([p.file]) ? '写真に保存' : 'ファイルに保存') : '準備'}${p.saved ? '・✓' : ''}</b></button>`).join('');
+}
+$('pieces').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b || !cur) return;
+  const i = +b.dataset.i, p = pieces[i]; if (!p || p.busy) return;
+  const se = cur;
+  if (!p.file) {
+    // 準備：このパートだけ読み込む（iPhone・iPadは、読み込みが終わってからもう一度押して保存する）
+    for (const q of pieces) if (q !== p) q.file = null; // メモリを空けるため、ほかのパートは手放す
+    p.busy = true; drawPieces();
+    try { p.file = new File(await readChunks(p.keys), se.name.replace(/(\.\w+)$/, `_part${i + 1}$1`), { type: se.type }); }
+    catch(err) { showToast('読み込めませんでした'); }
+    p.busy = false; drawPieces();
+    return;
+  }
+  try {
+    if (canShareFiles([p.file])) await navigator.share({ files: [p.file] });
+    else downloadFile(p.file);
+  } catch(err) { showToast(err && err.name === 'AbortError' ? 'キャンセルしました' : '保存できませんでした'); return; }
+  p.saved = true; p.file = null;
+  se.savedParts = [...new Set([...(se.savedParts || []), i])];
+  if (se.savedParts.length >= pieces.length) se.saved = true;
+  await dbPut('sessions', se);
+  await loadList();
+  showToast(`パート${i + 1}を保存しました ✓`);
+  drawPieces();
+});
+
 function closeView() {
+  pieces = []; $('pieces').innerHTML = '';
   saveBox.classList.remove('show');
   preview.pause(); preview.removeAttribute('src'); preview.load();
   if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; }
